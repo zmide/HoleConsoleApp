@@ -21,3 +21,9 @@
 -keep class com.tzmax.xhole.core.shizuku.ForwardEntry { *; }
 -keep class com.tzmax.xhole.core.shizuku.ForwardResultPayload { *; }
 -keep class com.tzmax.xhole.data.migration.** { *; }
+
+# Keep libadb-android, SPAKE2 JNI, and Conscrypt TLS classes
+-keep class io.github.muntashirakon.adb.** { *; }
+-keep class io.github.muntashirakon.crypto.spake2.** { *; }
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**

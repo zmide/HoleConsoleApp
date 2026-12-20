@@ -18,8 +18,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.tzmax.xhole.R
 import com.tzmax.xhole.core.matcher.RuleValidationResult
 import com.tzmax.xhole.core.matcher.UrlPatternMatcher
+import com.tzmax.xhole.data.db.ScriptRunAt
 import com.tzmax.xhole.databinding.ActivityScriptEditorBinding
 import kotlinx.coroutines.launch
 
@@ -92,8 +94,24 @@ class ScriptEditorActivity : AppCompatActivity() {
             }
         }
 
+        binding.etExcludeUrlRule.doAfterTextChanged { text ->
+            val rule = text?.toString().orEmpty()
+            if (rule.isBlank()) {
+                binding.tilExcludeUrlRule.error = null
+            } else {
+                when (val result = viewModel.validateRule(rule)) {
+                    RuleValidationResult.Valid -> binding.tilExcludeUrlRule.error = null
+                    is RuleValidationResult.Invalid -> binding.tilExcludeUrlRule.error = result.reason
+                }
+            }
+        }
+
         binding.btnMatchTest.setOnClickListener {
             showMatchTestDialog()
+        }
+
+        binding.btnSelectTargetApps.setOnClickListener {
+            showTargetAppsPicker()
         }
     }
 
@@ -104,7 +122,10 @@ class ScriptEditorActivity : AppCompatActivity() {
                     name = binding.etScriptName.text?.toString().orEmpty(),
                     groupName = binding.actvScriptGroup.text?.toString().orEmpty(),
                     enabled = binding.switchEditorEnabled.isChecked,
+                    runAt = currentRunAt(),
                     urlRule = binding.etUrlRule.text?.toString().orEmpty(),
+                    excludeUrlRule = binding.etExcludeUrlRule.text?.toString().orEmpty(),
+                    targetPackages = binding.etTargetPackages.text?.toString().orEmpty(),
                     scriptContent = binding.etScriptContent.text?.toString().orEmpty()
                 )
                 if (!dirty) {
@@ -143,7 +164,16 @@ class ScriptEditorActivity : AppCompatActivity() {
                         binding.etScriptName.setText(draft.name)
                         binding.actvScriptGroup.setText(draft.groupName, false)
                         binding.switchEditorEnabled.isChecked = draft.enabled
+                        binding.toggleRunAt.check(
+                            if (draft.runAt == ScriptRunAt.DOCUMENT_START) {
+                                R.id.btn_run_at_start
+                            } else {
+                                R.id.btn_run_at_idle
+                            }
+                        )
                         binding.etUrlRule.setText(draft.urlRule)
+                        binding.etExcludeUrlRule.setText(draft.excludeUrlRule)
+                        binding.etTargetPackages.setText(draft.targetPackages)
                         binding.etScriptContent.setText(draft.scriptContent)
                         binding.toolbarEditor.title = if (draft.id == null) "新建脚本" else "编辑脚本"
                     }
@@ -166,18 +196,67 @@ class ScriptEditorActivity : AppCompatActivity() {
         }
     }
 
+    private fun currentRunAt(): ScriptRunAt {
+        return if (binding.toggleRunAt.checkedButtonId == R.id.btn_run_at_start) {
+            ScriptRunAt.DOCUMENT_START
+        } else {
+            ScriptRunAt.DOCUMENT_IDLE
+        }
+    }
+
     private fun triggerSave() {
         viewModel.save(
             name = binding.etScriptName.text?.toString().orEmpty(),
             groupName = binding.actvScriptGroup.text?.toString().orEmpty(),
             enabled = binding.switchEditorEnabled.isChecked,
+            runAt = currentRunAt(),
             urlRule = binding.etUrlRule.text?.toString().orEmpty(),
+            excludeUrlRule = binding.etExcludeUrlRule.text?.toString().orEmpty(),
+            targetPackages = binding.etTargetPackages.text?.toString().orEmpty(),
             scriptContent = binding.etScriptContent.text?.toString().orEmpty()
         )
     }
 
+    private fun showTargetAppsPicker() {
+        lifecycleScope.launch {
+            val apps = viewModel.loadInstalledApps()
+            if (apps.isEmpty()) {
+                Toast.makeText(this@ScriptEditorActivity, "未读取到已安装应用列表", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val currentSelected = binding.etTargetPackages.text?.toString().orEmpty()
+                .split(',', ';', '\n')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toMutableSet()
+
+            val labels = apps.map { app ->
+                val debugTag = if (app.isDebuggable) "[Debug] " else ""
+                "$debugTag${app.label}\n${app.packageName}"
+            }.toTypedArray()
+            val checked = BooleanArray(apps.size) { idx -> apps[idx].packageName in currentSelected }
+
+            MaterialAlertDialogBuilder(this@ScriptEditorActivity)
+                .setTitle("限定生效应用（不选=全局生效）")
+                .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                    checked[which] = isChecked
+                }
+                .setNeutralButton("清空（全局）") { _, _ ->
+                    binding.etTargetPackages.setText("")
+                }
+                .setNegativeButton("取消", null)
+                .setPositiveButton("确定") { _, _ ->
+                    val chosen = apps.filterIndexed { idx, _ -> checked[idx] }
+                        .map { it.packageName }
+                    binding.etTargetPackages.setText(chosen.joinToString(","))
+                }
+                .show()
+        }
+    }
+
     private fun showMatchTestDialog() {
         val ruleStr = binding.etUrlRule.text?.toString()?.trim().orEmpty()
+        val excludeStr = binding.etExcludeUrlRule.text?.toString()?.trim().orEmpty()
         when (val validation = UrlPatternMatcher.validate(ruleStr)) {
             is RuleValidationResult.Invalid -> {
                 Toast.makeText(this, validation.reason, Toast.LENGTH_SHORT).show()
@@ -192,9 +271,16 @@ class ScriptEditorActivity : AppCompatActivity() {
             setPadding(48, 32, 48, 24)
         }
 
+        val message = buildString {
+            append("匹配规则：$ruleStr")
+            if (excludeStr.isNotEmpty()) {
+                append("\n排除规则：$excludeStr")
+            }
+        }
+
         val dialog = MaterialAlertDialogBuilder(this)
             .setTitle("测试 URL 匹配规则")
-            .setMessage("当前规则：$ruleStr")
+            .setMessage(message)
             .setView(input)
             .setPositiveButton("测试", null)
             .setNegativeButton("关闭", null)
@@ -208,8 +294,13 @@ class ScriptEditorActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
                 lastMatchTestUrl = url
-                val matched = UrlPatternMatcher.matches(ruleStr, url)
-                val tip = if (matched) "匹配成功：$url" else "匹配失败：$url"
+                val included = UrlPatternMatcher.matches(ruleStr, url)
+                val excluded = excludeStr.isNotEmpty() && UrlPatternMatcher.matches(excludeStr, url)
+                val tip = when {
+                    included && excluded -> "已排除（同时命中排除规则）：$url"
+                    included -> "匹配成功：$url"
+                    else -> "匹配失败：$url"
+                }
                 Toast.makeText(this, tip, Toast.LENGTH_SHORT).show()
             }
         }
@@ -218,7 +309,6 @@ class ScriptEditorActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_SCRIPT_ID = "script_id"
-        // Keep legacy import extra keys compatible
         const val EXTRA_IMPORT_NAME = "name"
         const val EXTRA_IMPORT_GROUP = "groupName"
         const val EXTRA_IMPORT_URL_RULE = "urlRule"

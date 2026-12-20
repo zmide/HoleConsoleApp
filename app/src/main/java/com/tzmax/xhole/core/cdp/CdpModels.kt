@@ -1,6 +1,27 @@
 package com.tzmax.xhole.core.cdp
 
 import com.google.gson.JsonObject
+import com.google.gson.annotations.SerializedName
+
+data class DevToolsVersionInfo(
+    @SerializedName("Android-Package")
+    val androidPackage: String? = null,
+    @SerializedName("Browser")
+    val browser: String? = null,
+    @SerializedName("Protocol-Version")
+    val protocolVersion: String? = null,
+    val webSocketDebuggerUrl: String? = null
+)
+
+data class DocumentStartReport(
+    val scriptId: String = "",
+    val scriptName: String = "",
+    val url: String = "",
+    val readyState: String = "",
+    val ok: Boolean = false,
+    val output: String = "",
+    val durationMs: Long = 0L
+)
 
 data class DevToolsTarget(
     val id: String? = null,

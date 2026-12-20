@@ -35,6 +35,12 @@ dependencyResolutionManagement {
             }
         }
         mavenCentral()
+        maven {
+            url = uri("https://jitpack.io")
+            content {
+                includeGroupByRegex("com\\.github\\.MuntashirAkon.*")
+            }
+        }
         google {
             content {
                 includeGroupByRegex("com\\.android.*")

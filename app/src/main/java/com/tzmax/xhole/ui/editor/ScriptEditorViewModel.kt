@@ -4,9 +4,11 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.tzmax.xhole.HoleApplication
+import com.tzmax.xhole.core.bridge.InstalledAppInfo
 import com.tzmax.xhole.core.matcher.RuleValidationResult
 import com.tzmax.xhole.core.matcher.UrlPatternMatcher
 import com.tzmax.xhole.data.db.ScriptEntity
+import com.tzmax.xhole.data.db.ScriptRunAt
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -21,7 +23,10 @@ data class EditorDraft(
     val name: String = "",
     val groupName: String = ScriptEntity.DEFAULT_GROUP,
     val enabled: Boolean = true,
+    val runAt: ScriptRunAt = ScriptRunAt.DOCUMENT_IDLE,
     val urlRule: String = "",
+    val excludeUrlRule: String = "",
+    val targetPackages: String = "",
     val scriptContent: String = "",
     val author: String? = null,
     val website: String? = null,
@@ -35,7 +40,8 @@ sealed interface EditorEvent {
 
 class ScriptEditorViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repo = HoleApplication.from(application).container.scriptRepository
+    private val container = HoleApplication.from(application).container
+    private val repo = container.scriptRepository
 
     private val _initialDraft = MutableStateFlow<EditorDraft?>(null)
     val initialDraft: StateFlow<EditorDraft?> = _initialDraft.asStateFlow()
@@ -67,7 +73,10 @@ class ScriptEditorViewModel(application: Application) : AndroidViewModel(applica
                         name = entity.name,
                         groupName = entity.groupName,
                         enabled = entity.enabled,
+                        runAt = entity.runAtMode,
                         urlRule = entity.urlRule,
+                        excludeUrlRule = entity.excludeUrlRule.orEmpty(),
+                        targetPackages = entity.targetPackages,
                         scriptContent = entity.scriptContent,
                         author = entity.author,
                         website = entity.website,
@@ -82,6 +91,7 @@ class ScriptEditorViewModel(application: Application) : AndroidViewModel(applica
                 name = importName.orEmpty(),
                 groupName = importGroup?.trim()?.takeIf { it.isNotEmpty() } ?: ScriptEntity.DEFAULT_GROUP,
                 enabled = true,
+                runAt = ScriptRunAt.DOCUMENT_IDLE,
                 urlRule = importUrlRule.orEmpty(),
                 scriptContent = importScriptContent.orEmpty()
             )
@@ -90,17 +100,27 @@ class ScriptEditorViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
+    suspend fun loadInstalledApps(): List<InstalledAppInfo> {
+        return container.installedAppsProvider.loadInstalledApps(includeSystemApps = false)
+    }
+
     fun hasUnsavedChanges(
         name: String,
         groupName: String,
         enabled: Boolean,
+        runAt: ScriptRunAt,
         urlRule: String,
+        excludeUrlRule: String,
+        targetPackages: String,
         scriptContent: String
     ): Boolean {
         return baseline.name != name ||
             baseline.groupName != groupName.ifBlank { ScriptEntity.DEFAULT_GROUP } ||
             baseline.enabled != enabled ||
+            baseline.runAt != runAt ||
             baseline.urlRule != urlRule ||
+            baseline.excludeUrlRule != excludeUrlRule ||
+            baseline.targetPackages != targetPackages ||
             baseline.scriptContent != scriptContent
     }
 
@@ -110,11 +130,15 @@ class ScriptEditorViewModel(application: Application) : AndroidViewModel(applica
         name: String,
         groupName: String,
         enabled: Boolean,
+        runAt: ScriptRunAt,
         urlRule: String,
+        excludeUrlRule: String,
+        targetPackages: String,
         scriptContent: String
     ) {
         val cleanName = name.trim()
         val cleanRule = urlRule.trim()
+        val cleanExclude = excludeUrlRule.trim()
         if (cleanName.isEmpty()) {
             _events.tryEmit(EditorEvent.ShowMessage("脚本名称不能为空"))
             return
@@ -125,6 +149,15 @@ class ScriptEditorViewModel(application: Application) : AndroidViewModel(applica
                 return
             }
             RuleValidationResult.Valid -> Unit
+        }
+        if (cleanExclude.isNotEmpty()) {
+            when (val exValidation = UrlPatternMatcher.validate(cleanExclude)) {
+                is RuleValidationResult.Invalid -> {
+                    _events.tryEmit(EditorEvent.ShowMessage("排除规则错误：${exValidation.reason}"))
+                    return
+                }
+                RuleValidationResult.Valid -> Unit
+            }
         }
         if (scriptContent.isBlank()) {
             _events.tryEmit(EditorEvent.ShowMessage("脚本内容不能为空"))
@@ -140,6 +173,9 @@ class ScriptEditorViewModel(application: Application) : AndroidViewModel(applica
                 scriptContent = scriptContent,
                 groupName = groupName.trim().ifEmpty { ScriptEntity.DEFAULT_GROUP },
                 enabled = enabled,
+                runAt = runAt.name,
+                excludeUrlRule = cleanExclude.ifEmpty { null },
+                targetPackages = targetPackages.trim(),
                 author = baseline.author,
                 website = baseline.website,
                 createdAt = if (baseline.createdAt > 0L) baseline.createdAt else now,

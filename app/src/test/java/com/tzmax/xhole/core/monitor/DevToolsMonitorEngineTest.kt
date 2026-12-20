@@ -62,6 +62,9 @@ class DevToolsMonitorEngineTest {
         var nextEvalResult: CdpEvalResult = CdpEvalResult.Success("ok", "string", 12L)
         val evaluatedCalls = mutableListOf<Pair<String, String>>()
 
+        override suspend fun fetchVersion(host: String, port: Int) =
+            Result.success(com.tzmax.xhole.core.cdp.DevToolsVersionInfo())
+
         override suspend fun fetchTargets(host: String, port: Int): Result<List<DevToolsTarget>> = targetsResult
 
         override suspend fun evaluateScript(

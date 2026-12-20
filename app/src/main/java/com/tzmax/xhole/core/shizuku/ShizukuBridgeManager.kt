@@ -11,6 +11,7 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.tzmax.xhole.BuildConfig
 import com.tzmax.xhole.bridge.IDevToolsBridge
+import com.tzmax.xhole.core.bridge.DeviceBridgeProvider
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,10 +32,23 @@ class ShizukuBridgeManager(
     context: Context,
     private val gson: Gson = Gson(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
-) {
+) : DeviceBridgeProvider {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val initialized = AtomicBoolean(false)
+
+    override val providerId: String = PROVIDER_ID
+    override val displayName: String
+        get() {
+            val st = _shizukuState.value
+            return if (st is ShizukuState.Connected && st.uid == 0) {
+                "Shizuku (Root)"
+            } else {
+                "Shizuku (Shell)"
+            }
+        }
+    override val isReady: Boolean
+        get() = _shizukuState.value is ShizukuState.Connected && getAliveBridge() != null
 
     private val _shizukuState = MutableStateFlow<ShizukuState>(ShizukuState.Unavailable)
     val shizukuState: StateFlow<ShizukuState> = _shizukuState.asStateFlow()
@@ -43,7 +57,7 @@ class ShizukuBridgeManager(
     val sockets: StateFlow<List<DevToolsSocketInfo>> = _sockets.asStateFlow()
 
     private val _activeForwards = MutableStateFlow<List<ForwardEntry>>(emptyList())
-    val activeForwards: StateFlow<List<ForwardEntry>> = _activeForwards.asStateFlow()
+    override val activeForwards: StateFlow<List<ForwardEntry>> = _activeForwards.asStateFlow()
 
     @Volatile
     private var bridgeService: IDevToolsBridge? = null
@@ -207,7 +221,7 @@ class ShizukuBridgeManager(
         }
     }
 
-    suspend fun scanSockets(): Result<List<DevToolsSocketInfo>> = withContext(ioDispatcher) {
+    override suspend fun scanSockets(): Result<List<DevToolsSocketInfo>> = withContext(ioDispatcher) {
         val service = getAliveBridge()
             ?: return@withContext Result.failure(IllegalStateException("Shizuku 桥接服务未连接"))
 
@@ -219,6 +233,11 @@ class ShizukuBridgeManager(
             list
         }.onFailure { handleRemoteFailure(it) }
     }
+
+    override suspend fun ensureForward(
+        socketName: String,
+        preferredPort: Int
+    ): Result<ForwardEntry> = startForward(socketName, preferredPort)
 
     suspend fun startForward(
         socketName: String,
@@ -243,7 +262,7 @@ class ShizukuBridgeManager(
         }.onFailure { handleRemoteFailure(it) }
     }
 
-    suspend fun stopForward(localPort: Int): Result<Boolean> = withContext(ioDispatcher) {
+    override suspend fun stopForward(localPort: Int): Result<Boolean> = withContext(ioDispatcher) {
         val service = getAliveBridge()
             ?: return@withContext Result.failure(IllegalStateException("Shizuku 桥接服务未连接"))
 
@@ -254,7 +273,7 @@ class ShizukuBridgeManager(
         }.onFailure { handleRemoteFailure(it) }
     }
 
-    suspend fun stopAllForwards(): Result<Unit> = withContext(ioDispatcher) {
+    override suspend fun stopAllForwards(): Result<Unit> = withContext(ioDispatcher) {
         val service = getAliveBridge()
             ?: return@withContext Result.failure(IllegalStateException("Shizuku 桥接服务未连接"))
 
@@ -307,6 +326,7 @@ class ShizukuBridgeManager(
 
     companion object {
         private const val TAG = "ShizukuBridgeManager"
+        const val PROVIDER_ID = "shizuku"
         private const val PERMISSION_REQUEST_CODE = 10086
     }
 }

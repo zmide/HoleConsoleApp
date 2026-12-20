@@ -2,10 +2,9 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="?attr/selectableItemBackground"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingVertical="8dp">
+    android:paddingVertical="6dp">
 
     <LinearLayout
         android:layout_width="0dp"
@@ -15,7 +14,7 @@
         android:orientation="vertical">
 
         <TextView
-            android:id="@+id/tv_socket_title"
+            android:id="@+id/tv_endpoint_name"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
@@ -24,33 +23,25 @@
             android:textStyle="bold" />
 
         <TextView
-            android:id="@+id/tv_socket_name"
+            android:id="@+id/tv_endpoint_address"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
             android:textAppearance="?attr/textAppearanceBodySmall" />
-
-        <TextView
-            android:id="@+id/tv_forward_badge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:background="@drawable/bg_badge"
-            android:paddingHorizontal="8dp"
-            android:paddingVertical="2dp"
-            android:textSize="11sp"
-            android:visibility="gone" />
     </LinearLayout>
 
+    <com.google.android.material.materialswitch.MaterialSwitch
+        android:id="@+id/switch_endpoint_enabled"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginEnd="4dp" />
+
     <com.google.android.material.button.MaterialButton
-        android:id="@+id/btn_forward_toggle"
-        style="?attr/materialButtonOutlinedStyle"
+        android:id="@+id/btn_endpoint_delete"
+        style="@style/Widget.Material3.Button.TextButton"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:minWidth="0dp"
-        android:paddingHorizontal="12dp"
-        android:text="@string/action_start_forward"
+        android:paddingHorizontal="8dp"
+        android:text="删除"
         android:textSize="12sp" />
-
 </LinearLayout>

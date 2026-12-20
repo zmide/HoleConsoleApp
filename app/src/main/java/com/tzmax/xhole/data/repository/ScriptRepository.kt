@@ -41,6 +41,8 @@ class ScriptRepository(
             groupName = script.groupName.trim().ifEmpty { ScriptEntity.DEFAULT_GROUP },
             author = script.author?.trim()?.takeIf { it.isNotEmpty() },
             website = script.website?.trim()?.takeIf { it.isNotEmpty() },
+            excludeUrlRule = script.excludeUrlRule?.trim()?.takeIf { it.isNotEmpty() },
+            targetPackages = script.targetPackageList.distinct().joinToString(","),
             updatedAt = now
         )
         dao.upsert(normalized)

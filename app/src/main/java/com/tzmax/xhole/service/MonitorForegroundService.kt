@@ -15,17 +15,15 @@ import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.tzmax.xhole.HoleApplication
 import com.tzmax.xhole.R
-import com.tzmax.xhole.core.monitor.MonitorConfig
-import com.tzmax.xhole.core.monitor.MonitorPhase
-import com.tzmax.xhole.core.monitor.MonitorState
+import com.tzmax.xhole.core.monitor.GlobalMonitorState
 import com.tzmax.xhole.ui.MainActivity
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
- * Foreground service hosting DevToolsMonitorEngine so monitoring and JS injection survive
- * backgrounding and activity configuration changes.
+ * Foreground service hosting MultiEndpointMonitorEngine so auto-discovery,
+ * custom port monitoring, and document_start/document_idle injections survive backgrounding.
  */
 class MonitorForegroundService : LifecycleService() {
 
@@ -38,7 +36,7 @@ class MonitorForegroundService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
-        val engine = HoleApplication.from(this).container.monitorEngine
+        val engine = HoleApplication.from(this).container.multiMonitorEngine
 
         when (intent?.action) {
             ACTION_STOP -> {
@@ -47,25 +45,8 @@ class MonitorForegroundService : LifecycleService() {
                 return START_NOT_STICKY
             }
             ACTION_START -> {
-                val host = intent.getStringExtra(EXTRA_HOST)?.trim().orEmpty().ifEmpty { "127.0.0.1" }
-                val port = intent.getIntExtra(EXTRA_PORT, -1)
-                val pollIntervalMs = intent.getLongExtra(EXTRA_POLL_INTERVAL_MS, 1_500L)
-                val includeNonPage = intent.getBooleanExtra(EXTRA_INCLUDE_NON_PAGE, false)
-
-                if (port !in 1..65535) {
-                    stopSelfSafely()
-                    return START_NOT_STICKY
-                }
-
                 startForegroundWithNotification(engine.state.value)
-                engine.start(
-                    MonitorConfig(
-                        host = host,
-                        port = port,
-                        pollIntervalMs = pollIntervalMs,
-                        includeNonPageTargets = includeNonPage
-                    )
-                )
+                engine.start()
                 observeEngineState()
                 return START_REDELIVER_INTENT
             }
@@ -86,10 +67,10 @@ class MonitorForegroundService : LifecycleService() {
 
     private fun observeEngineState() {
         if (stateObserverJob != null) return
-        val engine = HoleApplication.from(this).container.monitorEngine
+        val engine = HoleApplication.from(this).container.multiMonitorEngine
         stateObserverJob = lifecycleScope.launch {
             engine.state.collectLatest { state ->
-                if (state.phase == MonitorPhase.IDLE) {
+                if (!state.isRunning) {
                     stopSelfSafely()
                 } else {
                     updateNotification(state)
@@ -98,7 +79,7 @@ class MonitorForegroundService : LifecycleService() {
         }
     }
 
-    private fun startForegroundWithNotification(state: MonitorState) {
+    private fun startForegroundWithNotification(state: GlobalMonitorState) {
         val notification = buildNotification(state)
         val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
@@ -108,12 +89,12 @@ class MonitorForegroundService : LifecycleService() {
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, serviceType)
     }
 
-    private fun updateNotification(state: MonitorState) {
+    private fun updateNotification(state: GlobalMonitorState) {
         val manager = getSystemService(NotificationManager::class.java) ?: return
         manager.notify(NOTIFICATION_ID, buildNotification(state))
     }
 
-    private fun buildNotification(state: MonitorState): Notification {
+    private fun buildNotification(state: GlobalMonitorState): Notification {
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -134,16 +115,15 @@ class MonitorForegroundService : LifecycleService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val title = when (state.phase) {
-            MonitorPhase.CONNECTED -> getString(R.string.notif_title_connected, state.host, state.port)
-            MonitorPhase.WAITING_PORT -> getString(R.string.notif_title_waiting, state.host, state.port)
-            MonitorPhase.ERROR -> getString(R.string.notif_title_error)
-            MonitorPhase.IDLE -> getString(R.string.app_name)
-        }
-
+        val title = getString(
+            R.string.notif_global_title,
+            state.activeEndpointCount,
+            state.totalTargets
+        )
+        val bridgeLabel = state.activeBridgeName ?: getString(R.string.notif_bridge_custom_only)
         val summary = getString(
-            R.string.notif_content_summary,
-            state.targets.size,
+            R.string.notif_global_summary,
+            bridgeLabel,
             state.injectedCount,
             state.failedCount
         )
@@ -152,7 +132,7 @@ class MonitorForegroundService : LifecycleService() {
             .setSmallIcon(R.drawable.ic_monitor)
             .setContentTitle(title)
             .setContentText(summary)
-            .setStyle(NotificationCompat.BigTextStyle().bigText("${state.statusMessage}\n$summary"))
+            .setStyle(NotificationCompat.BigTextStyle().bigText("${state.summaryMessage}\n$summary"))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openPendingIntent)
@@ -187,18 +167,9 @@ class MonitorForegroundService : LifecycleService() {
         const val ACTION_START = "com.tzmax.xhole.action.START_MONITOR"
         const val ACTION_STOP = "com.tzmax.xhole.action.STOP_MONITOR"
 
-        const val EXTRA_HOST = "extra_host"
-        const val EXTRA_PORT = "extra_port"
-        const val EXTRA_POLL_INTERVAL_MS = "extra_poll_interval_ms"
-        const val EXTRA_INCLUDE_NON_PAGE = "extra_include_non_page"
-
-        fun start(context: Context, config: MonitorConfig) {
+        fun start(context: Context) {
             val intent = Intent(context, MonitorForegroundService::class.java).apply {
                 action = ACTION_START
-                putExtra(EXTRA_HOST, config.host)
-                putExtra(EXTRA_PORT, config.port)
-                putExtra(EXTRA_POLL_INTERVAL_MS, config.pollIntervalMs)
-                putExtra(EXTRA_INCLUDE_NON_PAGE, config.includeNonPageTargets)
             }
             ContextCompat.startForegroundService(context, intent)
         }

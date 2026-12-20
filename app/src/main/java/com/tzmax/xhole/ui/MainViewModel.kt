@@ -4,16 +4,18 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.tzmax.xhole.HoleApplication
+import com.tzmax.xhole.core.bridge.WirelessAdbState
 import com.tzmax.xhole.core.cdp.CdpEvalResult
 import com.tzmax.xhole.core.cdp.DevToolsTarget
-import com.tzmax.xhole.core.monitor.MonitorConfig
-import com.tzmax.xhole.core.monitor.MonitorState
-import com.tzmax.xhole.core.shizuku.DevToolsSocketInfo
-import com.tzmax.xhole.core.shizuku.ForwardEntry
+import com.tzmax.xhole.core.monitor.GlobalMonitorState
 import com.tzmax.xhole.core.shizuku.ShizukuState
+import com.tzmax.xhole.data.db.CustomEndpointEntity
+import com.tzmax.xhole.data.db.ExclusionRuleEntity
+import com.tzmax.xhole.data.db.ExclusionRuleType
 import com.tzmax.xhole.data.db.ExecutionLogEntity
 import com.tzmax.xhole.data.db.ExecutionStatus
 import com.tzmax.xhole.data.db.ScriptEntity
+import com.tzmax.xhole.data.repository.MonitorPolicy
 import com.tzmax.xhole.service.MonitorForegroundService
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,11 +28,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-enum class ConnectionMode {
-    SHIZUKU_FORWARD,
-    MANUAL_DIRECT
-}
-
 enum class LogFilter {
     ALL,
     SUCCESS,
@@ -38,28 +35,13 @@ enum class LogFilter {
     OTHER_ERROR
 }
 
-data class SocketItemUi(
-    val info: DevToolsSocketInfo,
-    val activeForward: ForwardEntry?
-)
-
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app: HoleApplication = HoleApplication.from(application)
     private val container = app.container
-    private val prefs = container.settingsPrefs
 
     private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
-
-    private val _connectionMode = MutableStateFlow(
-        if (prefs.getString(KEY_CONNECTION_MODE, null) == ConnectionMode.MANUAL_DIRECT.name) {
-            ConnectionMode.MANUAL_DIRECT
-        } else {
-            ConnectionMode.SHIZUKU_FORWARD
-        }
-    )
-    val connectionMode: StateFlow<ConnectionMode> = _connectionMode.asStateFlow()
 
     private val _selectedGroup = MutableStateFlow<String?>(null)
     val selectedGroup: StateFlow<String?> = _selectedGroup.asStateFlow()
@@ -67,19 +49,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _logFilter = MutableStateFlow(LogFilter.ALL)
     val logFilter: StateFlow<LogFilter> = _logFilter.asStateFlow()
 
+    val wirelessAdbState: StateFlow<WirelessAdbState> = container.wirelessAdbBridgeManager.state
+    val discoveredPairingPort: StateFlow<Int?> = container.wirelessAdbBridgeManager.discoveredPairingPort
     val shizukuState: StateFlow<ShizukuState> = container.shizukuBridgeManager.shizukuState
-    val activeForwards: StateFlow<List<ForwardEntry>> = container.shizukuBridgeManager.activeForwards
-    val monitorState: StateFlow<MonitorState> = container.monitorEngine.state
+    val monitorPolicy: StateFlow<MonitorPolicy> = container.monitorPolicyRepository.policy
+    val globalMonitorState: StateFlow<GlobalMonitorState> = container.multiMonitorEngine.state
 
-    val socketItems: StateFlow<List<SocketItemUi>> = combine(
-        container.shizukuBridgeManager.sockets,
-        container.shizukuBridgeManager.activeForwards
-    ) { sockets, forwards ->
-        val forwardBySocket = forwards.associateBy { it.socketName }
-        sockets.map { info ->
-            SocketItemUi(info = info, activeForward = forwardBySocket[info.socketName])
-        }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val customEndpoints: StateFlow<List<CustomEndpointEntity>> =
+        container.customEndpointRepository.observeAll()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val exclusionRules: StateFlow<List<ExclusionRuleEntity>> =
+        container.exclusionRuleRepository.observeAll()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val allScripts: StateFlow<List<ScriptEntity>> = container.scriptRepository.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -109,14 +91,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun getSavedHost(): String = prefs.getString(KEY_LAST_HOST, "127.0.0.1") ?: "127.0.0.1"
-    fun getSavedPort(): String = prefs.getString(KEY_LAST_PORT, "") ?: ""
-    fun getSavedIncludeNonPage(): Boolean = prefs.getBoolean(KEY_INCLUDE_NON_PAGE, false)
-
-    fun setConnectionMode(mode: ConnectionMode) {
-        _connectionMode.value = mode
-        prefs.edit().putString(KEY_CONNECTION_MODE, mode.name).apply()
-    }
+    fun getBridgeSummary(): String = container.activeBridgeCoordinator.getActiveSummary()
 
     fun selectScriptGroup(group: String?) {
         _selectedGroup.value = group
@@ -126,6 +101,72 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _logFilter.value = filter
     }
 
+    // ---- Wireless ADB ----
+
+    fun startPairingPortDiscovery() {
+        container.wirelessAdbBridgeManager.startPairingPortDiscovery()
+    }
+
+    fun stopPairingPortDiscovery() {
+        container.wirelessAdbBridgeManager.stopPairingPortDiscovery()
+    }
+
+    fun pairWirelessAdb(host: String, portRaw: String, code: String) {
+        val port = portRaw.trim().toIntOrNull()
+        if (port == null || port !in 1..65535) {
+            emitToast("请输入有效配对端口 (1-65535)")
+            return
+        }
+        viewModelScope.launch {
+            val result = container.wirelessAdbBridgeManager.pair(host, port, code)
+            result.onSuccess {
+                emitToast("无线调试配对成功！正在自动连接...")
+                autoConnectWirelessAdb()
+            }.onFailure { error ->
+                emitToast(error.message ?: "配对失败")
+            }
+        }
+    }
+
+    fun autoConnectWirelessAdb() {
+        viewModelScope.launch {
+            val result = container.wirelessAdbBridgeManager.autoConnect()
+            result.onSuccess {
+                emitToast("无线调试 ADB 已连接")
+                container.multiMonitorEngine.triggerImmediateRefresh()
+            }.onFailure { error ->
+                emitToast(error.message ?: "自动连接失败")
+            }
+        }
+    }
+
+    fun connectDirectAdb(host: String, portRaw: String) {
+        val port = portRaw.trim().toIntOrNull()
+        if (port == null || port !in 1..65535) {
+            emitToast("请输入有效 ADB 端口 (1-65535)")
+            return
+        }
+        viewModelScope.launch {
+            val result = container.wirelessAdbBridgeManager.connectDirect(host, port)
+            result.onSuccess {
+                emitToast("已直连 ADB: ${host.trim().ifEmpty { "127.0.0.1" }}:$port")
+                container.multiMonitorEngine.triggerImmediateRefresh()
+            }.onFailure { error ->
+                emitToast(error.message ?: "连接失败")
+            }
+        }
+    }
+
+    fun disconnectWirelessAdb() {
+        viewModelScope.launch {
+            container.wirelessAdbBridgeManager.disconnect()
+            emitToast("已断开无线调试 ADB")
+            container.multiMonitorEngine.triggerImmediateRefresh()
+        }
+    }
+
+    // ---- Shizuku ----
+
     fun refreshShizuku() {
         container.shizukuBridgeManager.refreshStatus()
     }
@@ -133,100 +174,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun requestShizukuPermission() {
         val triggered = container.shizukuBridgeManager.requestPermission()
         if (!triggered) {
-            emitToast("未检测到运行中的 Shizuku 服务，请先启动 Shizuku")
+            emitToast("未检测到运行中的 Shizuku 服务，可使用免 Root 的「无线调试 ADB」通道")
         }
     }
 
-    fun scanSockets() {
-        viewModelScope.launch {
-            val result = container.shizukuBridgeManager.scanSockets()
-            result.onSuccess { list ->
-                emitToast(if (list.isEmpty()) "未发现正在运行的可调试进程" else "已扫描到 ${list.size} 个调试通道")
-            }.onFailure { error ->
-                emitToast("扫描失败: ${error.message}")
-            }
-        }
+    // ---- Monitor policy & global orchestrator ----
+
+    fun setAutoDiscoverEnabled(enabled: Boolean) {
+        container.monitorPolicyRepository.update { it.copy(autoDiscoverEnabled = enabled) }
+        container.multiMonitorEngine.triggerImmediateRefresh()
     }
 
-    fun startForward(socketName: String, preferredPortText: String, onPortReady: (Int) -> Unit) {
-        val preferredPort = if (preferredPortText.isBlank()) {
-            0
-        } else {
-            val parsed = preferredPortText.trim().toIntOrNull()
-            if (parsed == null || parsed !in 1..65535) {
-                emitToast("转发端口必须在 1-65535 之间（留空则自动分配）")
-                return
-            }
-            parsed
-        }
-
-        viewModelScope.launch {
-            val result = container.shizukuBridgeManager.startForward(socketName, preferredPort)
-            result.onSuccess { entry ->
-                saveEndpoint("127.0.0.1", entry.localPort.toString())
-                onPortReady(entry.localPort)
-                emitToast("已转发至 127.0.0.1:${entry.localPort}")
-            }.onFailure { error ->
-                emitToast("启动转发失败: ${error.message}")
-            }
-        }
+    fun setSkipInvisibleWebViews(skip: Boolean) {
+        container.monitorPolicyRepository.update { it.copy(skipInvisibleWebViews = skip) }
     }
 
-    fun stopForward(localPort: Int) {
-        viewModelScope.launch {
-            val result = container.shizukuBridgeManager.stopForward(localPort)
-            result.onSuccess {
-                emitToast("已停止端口 $localPort 的转发")
-            }.onFailure { error ->
-                emitToast("停止转发失败: ${error.message}")
-            }
-        }
+    fun setIncludeNonPageTargets(include: Boolean) {
+        container.monitorPolicyRepository.update { it.copy(includeNonPageTargets = include) }
     }
 
-    fun stopAllForwards() {
-        viewModelScope.launch {
-            val result = container.shizukuBridgeManager.stopAllForwards()
-            result.onSuccess {
-                emitToast("已停止全部内置端口转发")
-            }.onFailure { error ->
-                emitToast("停止转发失败: ${error.message}")
-            }
-        }
+    fun startGlobalMonitor() {
+        MonitorForegroundService.start(app)
     }
 
-    fun startMonitor(hostRaw: String, portRaw: String, includeNonPage: Boolean) {
-        val host = hostRaw.trim().ifEmpty { "127.0.0.1" }
-        val port = portRaw.trim().toIntOrNull()
-        if (port == null || port !in 1..65535) {
-            emitToast("请输入有效端口号 (1-65535)")
-            return
-        }
-
-        saveEndpoint(host, port.toString())
-        prefs.edit().putBoolean(KEY_INCLUDE_NON_PAGE, includeNonPage).apply()
-
-        MonitorForegroundService.start(
-            app,
-            MonitorConfig(
-                host = host,
-                port = port,
-                includeNonPageTargets = includeNonPage
-            )
-        )
-    }
-
-    fun stopMonitor() {
+    fun stopGlobalMonitor() {
         MonitorForegroundService.stop(app)
     }
 
     fun clearInjectionCache() {
-        container.monitorEngine.clearInjectionCache()
+        container.multiMonitorEngine.clearInjectionCache()
         emitToast("已清空注入去重缓存，下次轮询将重新匹配注入")
     }
 
     fun injectManually(target: DevToolsTarget, script: ScriptEntity) {
         viewModelScope.launch {
-            val result = container.monitorEngine.injectManually(target, script)
+            val result = container.multiMonitorEngine.injectManually(target, script)
             val msg = when (result) {
                 is CdpEvalResult.Success -> "注入成功: ${result.valuePreview.take(80)}"
                 is CdpEvalResult.JsException -> "JS 执行异常: ${result.summary}"
@@ -236,6 +218,66 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             emitToast(msg)
         }
     }
+
+    // ---- Custom Endpoints ----
+
+    fun addCustomEndpoint(name: String, host: String, portRaw: String) {
+        val port = portRaw.trim().toIntOrNull()
+        if (port == null || port !in 1..65535) {
+            emitToast("请输入有效端口号 (1-65535)")
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                container.customEndpointRepository.addOrUpdate(name = name, host = host, port = port)
+            }.onSuccess { ep ->
+                emitToast("已添加自定义端口: ${ep.addressLabel}")
+                container.multiMonitorEngine.triggerImmediateRefresh()
+            }.onFailure { error ->
+                emitToast("添加失败: ${error.message}")
+            }
+        }
+    }
+
+    fun setCustomEndpointEnabled(id: String, enabled: Boolean) {
+        viewModelScope.launch {
+            container.customEndpointRepository.setEnabled(id, enabled)
+            container.multiMonitorEngine.triggerImmediateRefresh()
+        }
+    }
+
+    fun deleteCustomEndpoint(id: String) {
+        viewModelScope.launch {
+            container.customEndpointRepository.deleteById(id)
+            container.multiMonitorEngine.triggerImmediateRefresh()
+            emitToast("已删除自定义端口")
+        }
+    }
+
+    // ---- Quick Exclusion Actions from Monitor list ----
+
+    fun quickToggleAppExclusion(packageName: String?, socketName: String?, currentlyExcluded: Boolean) {
+        viewModelScope.launch {
+            val type = if (!packageName.isNullOrBlank()) ExclusionRuleType.APP_PACKAGE else ExclusionRuleType.SOCKET_NAME
+            val pattern = packageName?.takeIf { it.isNotBlank() } ?: socketName.orEmpty()
+            if (pattern.isBlank()) return@launch
+
+            if (currentlyExcluded) {
+                container.exclusionRuleRepository.deleteByTypeAndPattern(type, pattern)
+                emitToast("已取消排除: $pattern")
+            } else {
+                container.exclusionRuleRepository.addOrUpdate(
+                    type = type,
+                    pattern = pattern,
+                    note = "来自监控列表一键屏蔽"
+                )
+                emitToast("已屏蔽: $pattern")
+            }
+            container.multiMonitorEngine.triggerImmediateRefresh()
+        }
+    }
+
+    // ---- Scripts & Logs ----
 
     fun setScriptEnabled(scriptId: String, enabled: Boolean) {
         viewModelScope.launch {
@@ -266,21 +308,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun saveEndpoint(host: String, port: String) {
-        prefs.edit()
-            .putString(KEY_LAST_HOST, host)
-            .putString(KEY_LAST_PORT, port)
-            .apply()
-    }
-
     private fun emitToast(message: String) {
         _toastEvents.tryEmit(message)
-    }
-
-    companion object {
-        private const val KEY_CONNECTION_MODE = "connection_mode"
-        private const val KEY_LAST_HOST = "last_host"
-        private const val KEY_LAST_PORT = "last_port"
-        private const val KEY_INCLUDE_NON_PAGE = "include_non_page"
     }
 }

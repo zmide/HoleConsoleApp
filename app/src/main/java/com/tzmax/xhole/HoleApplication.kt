@@ -36,7 +36,9 @@ class HoleApplication : Application() {
 
     override fun onTerminate() {
         super.onTerminate()
+        container.multiMonitorEngine.stop()
         container.monitorEngine.stop()
+        container.wirelessAdbBridgeManager.release()
         container.shizukuBridgeManager.release()
     }
 

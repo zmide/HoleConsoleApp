@@ -102,4 +102,48 @@ object UrlPatternMatcher {
         sb.append('$')
         return sb.toString()
     }
+
+    /**
+     * Converts a rule into a JavaScript-compatible RegExp source string (never emits Java `\Q...\E`).
+     */
+    fun toJsRegexSource(rule: String?): String? {
+        val trimmed = rule?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        if (trimmed == ALL_URLS_TOKEN) {
+            return "^(https?|wss?|file)://.*$"
+        }
+        if (trimmed.startsWith(REGEX_PREFIX, ignoreCase = true)) {
+            val raw = trimmed.substring(REGEX_PREFIX.length)
+            if (raw.isEmpty()) return null
+            // Validate regex syntax before exporting
+            return runCatching {
+                Pattern.compile(raw)
+                raw
+            }.getOrNull()
+        }
+        val parts = trimmed.split('*')
+        val sb = StringBuilder(trimmed.length + 16)
+        sb.append('^')
+        parts.forEachIndexed { index, segment ->
+            if (segment.isNotEmpty()) {
+                sb.append(escapeJsRegexLiteral(segment))
+            }
+            if (index < parts.lastIndex) {
+                sb.append(".*")
+            }
+        }
+        sb.append('$')
+        return sb.toString()
+    }
+
+    private fun escapeJsRegexLiteral(literal: String): String {
+        val sb = StringBuilder(literal.length + 8)
+        for (ch in literal) {
+            if (ch in "\\^$.|?*+()[]{}/") {
+                sb.append('\\')
+            }
+            sb.append(ch)
+        }
+        return sb.toString()
+    }
 }

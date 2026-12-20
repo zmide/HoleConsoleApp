@@ -1,12 +1,16 @@
 package com.tzmax.xhole.ui.scripts
 
+import android.content.res.ColorStateList
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.tzmax.xhole.R
 import com.tzmax.xhole.data.db.ScriptEntity
+import com.tzmax.xhole.data.db.ScriptRunAt
 import com.tzmax.xhole.databinding.ItemScriptBinding
 
 class ScriptListAdapter(
@@ -33,14 +37,32 @@ class ScriptListAdapter(
             val ctx = binding.root.context
             binding.tvScriptName.text = script.name
             binding.tvScriptGroup.text = script.groupName
-            binding.tvScriptRule.text = script.urlRule
+
+            if (script.runAtMode == ScriptRunAt.DOCUMENT_START) {
+                binding.tvScriptRunAt.visibility = View.VISIBLE
+                binding.tvScriptRunAt.text = "document_start"
+                binding.tvScriptRunAt.setTextColor(ContextCompat.getColor(ctx, R.color.status_success))
+                binding.tvScriptRunAt.backgroundTintList =
+                    ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.status_success_bg))
+            } else {
+                binding.tvScriptRunAt.visibility = View.GONE
+            }
+
+            val scopedApps = script.targetPackageList
+            val ruleSummary = buildString {
+                append(script.urlRule)
+                if (scopedApps.isNotEmpty()) {
+                    append(" · 限定 ${scopedApps.size} 个应用")
+                }
+            }
+            binding.tvScriptRule.text = ruleSummary
+
             binding.tvScriptAuthor.text = if (!script.author.isNullOrBlank()) {
                 "@${script.author}"
             } else {
                 ctx.getString(R.string.default_local_author)
             }
 
-            // Avoid triggering listener during recycled view binding
             binding.switchScriptEnabled.setOnCheckedChangeListener(null)
             binding.switchScriptEnabled.isChecked = script.enabled
             binding.switchScriptEnabled.setOnCheckedChangeListener { _, isChecked ->

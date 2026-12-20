@@ -3,10 +3,15 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
 
     <application
         android:name=".HoleApplication"
@@ -32,6 +37,12 @@
             android:name=".ui.editor.ScriptEditorActivity"
             android:exported="false"
             android:label="@string/title_activity_script_editor"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".ui.exclusions.ExclusionRulesActivity"
+            android:exported="false"
+            android:label="@string/title_activity_exclusions"
             android:windowSoftInputMode="adjustResize" />
 
         <service

@@ -49,6 +49,26 @@ class CdpClientTest {
     }
 
     @Test
+    fun fetchVersion_parsesAndroidPackageAndBrowser() = runBlocking {
+        val json = """
+            {
+              "Android-Package": "com.android.chrome",
+              "Browser": "Chrome/124.0.6367.219",
+              "Protocol-Version": "1.3",
+              "webSocketDebuggerUrl": "/devtools/browser"
+            }
+        """.trimIndent()
+        server.enqueue(MockResponse().setResponseCode(200).setBody(json))
+
+        val result = client.fetchVersion(server.hostName, server.port)
+        assertTrue(result.isSuccess)
+        val info = result.getOrThrow()
+        assertEquals("com.android.chrome", info.androidPackage)
+        assertEquals("Chrome/124.0.6367.219", info.browser)
+        assertEquals("ws://${server.hostName}:${server.port}/devtools/browser", info.webSocketDebuggerUrl)
+    }
+
+    @Test
     fun fetchTargets_parsesAndNormalizesWsUrls() = runBlocking {
         val json = """
             [

@@ -1,6 +1,7 @@
 <resources>
     <string name="app_name">Hole Console</string>
     <string name="title_activity_script_editor">编辑脚本</string>
+    <string name="title_activity_exclusions">排除规则与黑白名单</string>
 
     <!-- Bottom navigation -->
     <string name="nav_monitor">监控</string>
@@ -9,34 +10,44 @@
 
     <!-- Foreground notification -->
     <string name="notif_channel_monitor_name">DevTools 监控服务</string>
-    <string name="notif_channel_monitor_desc">用于保持本地 DevTools 页面扫描与脚本注入在后台稳定运行</string>
-    <string name="notif_title_connected">已连接 %1$s:%2$d</string>
-    <string name="notif_title_waiting">等待端口 %1$s:%2$d</string>
-    <string name="notif_title_error">监控异常</string>
-    <string name="notif_content_summary">目标 %1$d · 成功 %2$d · 失败 %3$d</string>
+    <string name="notif_channel_monitor_desc">用于保持全自动 DevTools 页面扫描与脚本注入在后台稳定运行</string>
+    <string name="notif_global_title">全自动监控 · %1$d 个端点 · %2$d 个页面</string>
+    <string name="notif_global_summary">%1$s · 成功 %2$d · 失败 %3$d</string>
+    <string name="notif_bridge_custom_only">仅自定义端口</string>
 
     <!-- Monitor tab -->
-    <string name="section_shizuku_status">Shizuku 特权通道</string>
-    <string name="section_connection_mode">调试通道模式</string>
-    <string name="mode_shizuku_forward">Shizuku 内置转发</string>
-    <string name="mode_manual_direct">手动直连</string>
-    <string name="action_request_permission">请求授权</string>
-    <string name="action_reconnect_shizuku">重连服务</string>
-    <string name="action_scan_sockets">扫描进程</string>
-    <string name="action_stop_all_forwards">停止全部转发</string>
-    <string name="action_start_forward">启动转发</string>
-    <string name="action_stop_forward">停止转发</string>
-    <string name="action_start_monitor">启动监控</string>
+    <string name="section_auto_bridge">自动发现通道（免 Root 无线 ADB / Shizuku）</string>
+    <string name="section_global_monitor">全自动监控与注入策略</string>
+    <string name="section_custom_endpoints">自定义调试端口</string>
+    <string name="section_live_endpoints">实时发现的应用与 WebView</string>
+
+    <string name="action_adb_auto_connect">自动连接 ADB</string>
+    <string name="action_adb_pair">无线配对</string>
+    <string name="action_adb_direct_connect">直连端口</string>
+    <string name="action_adb_disconnect">断开 ADB</string>
+    <string name="action_request_permission">授权 Shizuku</string>
+    <string name="action_reconnect_shizuku">重连 Shizuku</string>
+    <string name="action_start_monitor">启动全自动监控</string>
     <string name="action_stop_monitor">停止监控</string>
     <string name="action_clear_cache">重置去重</string>
+    <string name="action_manage_exclusions">排除规则 (%1$d)</string>
+    <string name="action_add_custom_port">添加端口</string>
     <string name="action_manual_inject">注入</string>
-    <string name="hint_host">主机地址 (默认 127.0.0.1)</string>
-    <string name="hint_port">端口 (1-65535)</string>
-    <string name="hint_preferred_port">转发端口 (留空自动分配)</string>
-    <string name="label_include_non_page">包含非页面目标 (iframe / worker)</string>
-    <string name="section_discovered_targets">实时调试目标</string>
-    <string name="empty_sockets">尚未扫描到 DevTools 调试通道，请打开目标应用 WebView / Chrome 后点击“扫描进程”</string>
-    <string name="empty_targets">暂无发现的调试目标</string>
+    <string name="action_exclude_app">屏蔽应用</string>
+    <string name="action_unexclude_app">取消屏蔽</string>
+
+    <string name="label_auto_discover">自动发现本机全部可调试应用与 WebView</string>
+    <string name="label_skip_invisible_webview">跳过不可见或空白占位 WebView</string>
+    <string name="label_include_non_page">包含非页面目标 (iframe / service_worker)</string>
+    <string name="empty_custom_endpoints">尚未添加自定义调试端口（点击“添加端口”可接入任意本地或远程 CDP 端口）</string>
+    <string name="empty_live_endpoints">暂无监控中的调试端点。开启无线调试配对/Shizuku 或添加自定义端口后点击“启动全自动监控”</string>
+
+    <!-- Exclusions screen -->
+    <string name="mode_blacklist">黑名单（排除应用）</string>
+    <string name="mode_whitelist">白名单（仅注入应用）</string>
+    <string name="action_pick_app">从本机应用选择</string>
+    <string name="action_add_pattern_rule">添加 Socket/URL</string>
+    <string name="empty_exclusion_rules">暂无规则。你可以选择不注入的应用，或添加 Socket / URL 排除规则</string>
 
     <!-- Scripts tab -->
     <string name="chip_all_groups">全部</string>
@@ -55,10 +66,16 @@
     <!-- Script editor -->
     <string name="action_save">保存</string>
     <string name="action_match_test">匹配测试</string>
+    <string name="action_select_target_apps">选择应用</string>
     <string name="hint_script_name">脚本名称</string>
     <string name="hint_script_group">脚本分组（如：默认分组 / 调试工具）</string>
     <string name="label_script_enabled">启用自动注入</string>
+    <string name="label_run_at">注入时机</string>
+    <string name="run_at_idle">就绪后 (document_idle)</string>
+    <string name="run_at_start">加载前 (document_start)</string>
     <string name="hint_url_rule">URL 匹配规则</string>
     <string name="helper_url_rule">支持 * 通配符、&lt;all_urls&gt; 或 regex:</string>
+    <string name="hint_exclude_url_rule">排除 URL 规则（可选）</string>
+    <string name="hint_target_packages">限定生效应用包名（留空=全局）</string>
     <string name="hint_script_content">在此输入需要注入执行的 JavaScript 代码</string>
 </resources>
