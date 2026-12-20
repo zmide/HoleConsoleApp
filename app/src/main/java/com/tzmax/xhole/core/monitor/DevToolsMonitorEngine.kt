@@ -237,8 +237,12 @@ class DevToolsMonitorEngine(
                 ExecutionStatus.SUCCESS to "${result.valuePreview}$typeSuffix"
             }
             is CdpEvalResult.JsException -> {
-                val detail = result.details?.takeIf { it != result.summary }?.let { "\n$it" }.orEmpty()
-                ExecutionStatus.JS_EXCEPTION to "${result.summary}$detail"
+                val outputText = when {
+                    result.details.isNullOrBlank() -> result.summary
+                    result.details.startsWith(result.summary) -> result.details
+                    else -> "${result.summary}\n${result.details}"
+                }
+                ExecutionStatus.JS_EXCEPTION to outputText
             }
             is CdpEvalResult.ProtocolError -> {
                 val codePrefix = result.code?.let { "[$it] " }.orEmpty()

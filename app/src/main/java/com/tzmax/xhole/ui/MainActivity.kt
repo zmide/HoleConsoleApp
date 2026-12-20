@@ -5,10 +5,14 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -31,9 +35,11 @@ class MainActivity : AppCompatActivity() {
     ) { /* Notification permission is optional; foreground service still functions */ }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        applyEdgeToEdgeInsets()
         setSupportActionBar(binding.toolbar)
 
         activeTabTag = savedInstanceState?.getString(KEY_ACTIVE_TAB) ?: TAG_MONITOR
@@ -51,6 +57,21 @@ class MainActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(KEY_ACTIVE_TAB, activeTabTag)
+    }
+
+    private fun applyEdgeToEdgeInsets() {
+        val initialToolbarTop = binding.toolbar.paddingTop
+        val initialRootLeft = binding.root.paddingLeft
+        val initialRootRight = binding.root.paddingRight
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, windowInsets ->
+            val bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.updatePadding(
+                left = initialRootLeft + bars.left,
+                right = initialRootRight + bars.right
+            )
+            binding.toolbar.updatePadding(top = initialToolbarTop + bars.top)
+            windowInsets
+        }
     }
 
     private fun setupBottomNavigation() {

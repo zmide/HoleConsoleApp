@@ -8,7 +8,8 @@
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbar_editor"
         android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
+        android:layout_height="wrap_content"
+        android:minHeight="?attr/actionBarSize"
         app:navigationIcon="@drawable/ic_arrow_back"
         app:title="@string/title_activity_script_editor">
 
@@ -22,9 +23,11 @@
     </com.google.android.material.appbar.MaterialToolbar>
 
     <androidx.core.widget.NestedScrollView
+        android:id="@+id/scroll_editor_content"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
+        android:clipToPadding="false"
         android:fillViewport="true">
 
         <LinearLayout
@@ -83,7 +86,8 @@
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp"
                     android:layout_weight="1"
-                    android:hint="@string/hint_url_rule">
+                    android:hint="@string/hint_url_rule"
+                    app:helperText="@string/helper_url_rule">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/et_url_rule"

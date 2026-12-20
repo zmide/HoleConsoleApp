@@ -184,7 +184,11 @@ class DevToolsMonitorEngineTest {
         val scriptStore = FakeScriptStore(listOf(script))
         val logStore = FakeLogStore()
         val cdpClient = FakeCdpClient().apply {
-            nextEvalResult = CdpEvalResult.JsException("Error: bad", null, 5L)
+            nextEvalResult = CdpEvalResult.JsException(
+                summary = "ReferenceError: bad is not defined",
+                details = "ReferenceError: bad is not defined\n    at <anonymous>:1:1",
+                durationMs = 5L
+            )
             targetsResult = Result.success(
                 listOf(
                     DevToolsTarget(
@@ -214,5 +218,9 @@ class DevToolsMonitorEngineTest {
         // Max retry attempts is capped at 3
         assertEquals(3, cdpClient.evaluatedCalls.size)
         assertEquals(3, engine.state.value.failedCount)
+        assertEquals(
+            "ReferenceError: bad is not defined\n    at <anonymous>:1:1",
+            logStore.logs.first().output
+        )
     }
 }

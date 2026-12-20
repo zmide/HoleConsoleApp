@@ -7,8 +7,12 @@ import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -28,9 +32,11 @@ class ScriptEditorActivity : AppCompatActivity() {
     private var lastMatchTestUrl: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         binding = ActivityScriptEditorBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        applyEdgeToEdgeInsets()
 
         setupToolbarAndActions()
         setupBackNavigation()
@@ -43,6 +49,26 @@ class ScriptEditorActivity : AppCompatActivity() {
             importUrlRule = intent.getStringExtra(EXTRA_IMPORT_URL_RULE),
             importScriptContent = intent.getStringExtra(EXTRA_IMPORT_SCRIPT_CONTENT)
         )
+    }
+
+    private fun applyEdgeToEdgeInsets() {
+        val initialToolbarTop = binding.toolbarEditor.paddingTop
+        val initialScrollBottom = binding.scrollEditorContent.paddingBottom
+        val initialRootLeft = binding.root.paddingLeft
+        val initialRootRight = binding.root.paddingRight
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { view, windowInsets ->
+            val bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+            view.updatePadding(
+                left = initialRootLeft + bars.left,
+                right = initialRootRight + bars.right
+            )
+            binding.toolbarEditor.updatePadding(top = initialToolbarTop + bars.top)
+            binding.scrollEditorContent.updatePadding(
+                bottom = initialScrollBottom + maxOf(bars.bottom, ime.bottom)
+            )
+            windowInsets
+        }
     }
 
     private fun setupToolbarAndActions() {
