@@ -1,21 +1,23 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Keep Shizuku UserService constructors and destroy() invoked via reflection/IPC
+-keep class com.tzmax.xhole.core.shizuku.DevToolsBridgeService {
+    <init>();
+    <init>(android.content.Context);
+    public void destroy();
+}
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+-keep class * extends com.tzmax.xhole.bridge.IDevToolsBridge$Stub {
+    <init>();
+    <init>(android.content.Context);
+    public void destroy();
+}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Keep AIDL interfaces
+-keep class com.tzmax.xhole.bridge.** { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep Gson serialized/deserialized models (CDP, Bridge IPC, Legacy migration)
+-keepattributes Signature, *Annotation*
+-keep class com.tzmax.xhole.core.cdp.** { *; }
+-keep class com.tzmax.xhole.core.shizuku.DevToolsSocketInfo { *; }
+-keep class com.tzmax.xhole.core.shizuku.ForwardEntry { *; }
+-keep class com.tzmax.xhole.core.shizuku.ForwardResultPayload { *; }
+-keep class com.tzmax.xhole.data.migration.** { *; }

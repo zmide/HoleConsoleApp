@@ -1,13 +1,63 @@
 <resources>
     <string name="app_name">Hole Console</string>
-    <string name="title_activity_main">MainActivity</string>
-    <!-- Strings used for fragments for navigation -->
-    <string name="first_fragment_label">First Fragment</string>
-    <string name="second_fragment_label">Second Fragment</string>
-    <string name="next">Next</string>
-    <string name="previous">Previous</string>
+    <string name="title_activity_script_editor">编辑脚本</string>
 
-    <string name="hello_first_fragment">Hello first fragment</string>
-    <string name="hello_second_fragment">Hello second fragment. Arg: %1$s</string>
-    <string name="title_activity_compile">CompileActivity</string>
+    <!-- Bottom navigation -->
+    <string name="nav_monitor">监控</string>
+    <string name="nav_scripts">脚本</string>
+    <string name="nav_logs">日志</string>
+
+    <!-- Foreground notification -->
+    <string name="notif_channel_monitor_name">DevTools 监控服务</string>
+    <string name="notif_channel_monitor_desc">用于保持本地 DevTools 页面扫描与脚本注入在后台稳定运行</string>
+    <string name="notif_title_connected">已连接 %1$s:%2$d</string>
+    <string name="notif_title_waiting">等待端口 %1$s:%2$d</string>
+    <string name="notif_title_error">监控异常</string>
+    <string name="notif_content_summary">目标 %1$d · 成功 %2$d · 失败 %3$d</string>
+
+    <!-- Monitor tab -->
+    <string name="section_shizuku_status">Shizuku 特权通道</string>
+    <string name="section_connection_mode">调试通道模式</string>
+    <string name="mode_shizuku_forward">Shizuku 内置转发</string>
+    <string name="mode_manual_direct">手动直连</string>
+    <string name="action_request_permission">请求授权</string>
+    <string name="action_reconnect_shizuku">重连服务</string>
+    <string name="action_scan_sockets">扫描进程</string>
+    <string name="action_stop_all_forwards">停止全部转发</string>
+    <string name="action_start_forward">启动转发</string>
+    <string name="action_stop_forward">停止转发</string>
+    <string name="action_start_monitor">启动监控</string>
+    <string name="action_stop_monitor">停止监控</string>
+    <string name="action_clear_cache">重置去重</string>
+    <string name="action_manual_inject">注入</string>
+    <string name="hint_host">主机地址 (默认 127.0.0.1)</string>
+    <string name="hint_port">调试端口 (1-65535)</string>
+    <string name="hint_preferred_port">转发端口 (留空自动分配)</string>
+    <string name="label_include_non_page">包含非页面目标 (iframe / worker)</string>
+    <string name="section_discovered_targets">实时调试目标</string>
+    <string name="empty_sockets">尚未扫描到 DevTools 调试通道，请打开目标应用 WebView / Chrome 后点击“扫描进程”</string>
+    <string name="empty_targets">暂无发现的调试目标</string>
+
+    <!-- Scripts tab -->
+    <string name="chip_all_groups">全部</string>
+    <string name="action_add_script">添加脚本</string>
+    <string name="empty_scripts">还没有脚本，点击右下角“+”创建一个 JS 注入脚本</string>
+    <string name="default_local_author">\@本地用户</string>
+
+    <!-- Logs tab -->
+    <string name="chip_log_all">全部</string>
+    <string name="chip_log_success">成功</string>
+    <string name="chip_log_js_error">JS 异常</string>
+    <string name="chip_log_other_error">通信错误</string>
+    <string name="action_clear_logs">清空日志</string>
+    <string name="empty_logs">暂无脚本执行日志</string>
+
+    <!-- Script editor -->
+    <string name="action_save">保存</string>
+    <string name="action_match_test">匹配测试</string>
+    <string name="hint_script_name">脚本名称</string>
+    <string name="hint_script_group">脚本分组（如：默认分组 / 调试工具）</string>
+    <string name="label_script_enabled">启用自动注入</string>
+    <string name="hint_url_rule">URL 匹配规则（支持 * 通配符、&lt;all_urls&gt; 或 regex:）</string>
+    <string name="hint_script_content">在此输入需要注入执行的 JavaScript 代码</string>
 </resources>
