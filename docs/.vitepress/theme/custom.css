@@ -1,0 +1,257 @@
+:root {
+  --vp-font-family-base: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'PingFang SC',
+    'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+  --vp-font-family-mono: 'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco,
+    Consolas, monospace;
+
+  /* Light Mode: Warm Architectural Lab Paper + Ink + Deep Lime */
+  --vp-c-bg: #f6f5f0;
+  --vp-c-bg-alt: #eeede7;
+  --vp-c-bg-elv: #ffffff;
+  --vp-c-bg-soft: #eae8e0;
+
+  --vp-c-text-1: #09090b;
+  --vp-c-text-2: #3f3f46;
+  --vp-c-text-3: #71717a;
+
+  --vp-c-border: #dcdad0;
+  --vp-c-divider: #e4e2d9;
+  --vp-c-gutter: #e4e2d9;
+
+  --vp-c-brand-1: #3f6212;
+  --vp-c-brand-2: #365314;
+  --vp-c-brand-3: #4d7c0f;
+  --vp-c-brand-soft: rgba(132, 204, 22, 0.16);
+
+  --vp-nav-bg-color: rgba(246, 245, 240, 0.86);
+
+  /* Custom TileUI semantic theme tokens (Light: Lab Paper + Ink + Acid Lime accent) */
+  --background: #f6f5f0;
+  --foreground: #09090b;
+  --card: #ffffff;
+  --card-foreground: #09090b;
+  --popover: #ffffff;
+  --popover-foreground: #09090b;
+  --primary: #09090b;
+  --primary-foreground: #c8ff2e;
+  --secondary: #eeede7;
+  --secondary-foreground: #09090b;
+  --muted: #eae8e0;
+  --muted-foreground: #62626c;
+  --accent: #e5e3da;
+  --accent-foreground: #09090b;
+  --destructive: #dc2626;
+  --destructive-foreground: #fafafa;
+  --border: #d8d6cc;
+  --input: #d4d2c7;
+  --ring: #3f6212;
+  --radius: 0.5rem;
+
+  --tile-success: #3f6212;
+  --tile-success-foreground: #fafafa;
+  --tile-warning: #ea580c;
+  --tile-info: #0284c7;
+
+  /* Harmonized component radii, spacing & line-height (avoids VitePress 24px line-height bloat) */
+  --tile-button-radius: 0.5rem;
+  --tile-button-lg-radius: 0.5rem;
+  --tile-button-sm-radius: 0.375rem;
+  --tile-button-xs-radius: 0.375rem;
+  --tile-button-lg-height: 2.85rem;
+  --tile-button-lg-padding-inline: 1.5rem;
+  --tile-button-xs-padding-inline: 0.625rem;
+  --tile-button-line-height: 1;
+  --tile-button-compact-line-height: 1;
+
+  --tile-badge-line-height: 1.25;
+  --tile-badge-padding: 0.2rem 0.6rem;
+
+  --tile-card-radius: 0.875rem;
+  --tile-card-header-padding: 1.5rem 1.5rem 0;
+  --tile-card-content-padding: 0 1.5rem 1.5rem;
+  --tile-card-footer-padding: 0 1.5rem 1.5rem;
+
+  --tile-tabs-list-height: 2.5rem;
+  --tile-tabs-list-padding: 4px;
+  --tile-tabs-list-radius: 0.625rem;
+  --tile-tabs-trigger-radius: 0.375rem;
+  --tile-tabs-trigger-padding: 0 0.875rem;
+  --tile-tabs-active-foreground: #09090b;
+
+  --tile-accordion-radius: 0.5rem;
+  --tile-accordion-hover-decoration: none;
+
+  /* Landing page accent tokens (Light) */
+  --hc-bg: #f6f5f0;
+  --hc-surface: #ffffff;
+  --hc-surface-2: #eeede7;
+  --hc-rule: #d8d6cc;
+  --hc-ink: #09090b;
+  --hc-ink-2: #3f3f46;
+  --hc-ink-3: #71717a;
+  --hc-acid: #c8ff2e;
+  --hc-acid-text: #3f6212;
+  --hc-acid-bg: rgba(163, 230, 53, 0.28);
+  --hc-highlight-bar-opacity: 0.8;
+  --hc-highlight-bar-h: 0.22em;
+  --hc-highlight-fg: #09090b;
+}
+
+.dark {
+  /* Dark Mode: Obsidian Carbon + Phosphor Acid Lime */
+  --vp-c-bg: #09090b;
+  --vp-c-bg-alt: #101013;
+  --vp-c-bg-elv: #141418;
+  --vp-c-bg-soft: #17171c;
+
+  --vp-c-text-1: #fafafa;
+  --vp-c-text-2: #a1a1aa;
+  --vp-c-text-3: #71717a;
+
+  --vp-c-border: #27272a;
+  --vp-c-divider: #202025;
+  --vp-c-gutter: #1d1d22;
+
+  --vp-c-brand-1: #c8ff2e;
+  --vp-c-brand-2: #d8ff66;
+  --vp-c-brand-3: #a3e635;
+  --vp-c-brand-soft: rgba(200, 255, 46, 0.12);
+
+  --vp-nav-bg-color: rgba(9, 9, 11, 0.86);
+
+  /* Custom TileUI semantic theme tokens (Dark: Obsidian Carbon + Phosphor Acid Lime) */
+  --background: #09090b;
+  --foreground: #fafafa;
+  --card: #111115;
+  --card-foreground: #fafafa;
+  --popover: #111115;
+  --popover-foreground: #fafafa;
+  --primary: #c8ff2e;
+  --primary-foreground: #09090b;
+  --secondary: #19191f;
+  --secondary-foreground: #fafafa;
+  --muted: #16161c;
+  --muted-foreground: #9ca3af;
+  --accent: #1d1d25;
+  --accent-foreground: #fafafa;
+  --destructive: #ef4444;
+  --destructive-foreground: #fafafa;
+  --border: #26262e;
+  --input: #2b2b34;
+  --ring: #c8ff2e;
+  --radius: 0.5rem;
+
+  --tile-success: #c8ff2e;
+  --tile-success-foreground: #09090b;
+  --tile-warning: #fb923c;
+  --tile-button-default-background: #c8ff2e;
+  --tile-button-default-color: #09090b;
+  --tile-button-default-hover-background: #d8ff66;
+  --tile-switch-checked-background: #c8ff2e;
+  --tile-switch-checked-thumb-background: #09090b;
+  --tile-tabs-active-background: #22222b;
+  --tile-tabs-active-foreground: #c8ff2e;
+  --tile-tabs-list-background: #14141a;
+  --tile-accordion-hover-decoration: none;
+
+  /* Landing page accent tokens (Dark) */
+  --hc-bg: #09090b;
+  --hc-surface: #111115;
+  --hc-surface-2: #16161c;
+  --hc-rule: #24242c;
+  --hc-ink: #fafafa;
+  --hc-ink-2: #b4b4bd;
+  --hc-ink-3: #7c7c88;
+  --hc-acid: #c8ff2e;
+  --hc-acid-text: #c8ff2e;
+  --hc-acid-bg: rgba(200, 255, 46, 0.12);
+  --hc-highlight-bar-opacity: 0.22;
+  --hc-highlight-bar-h: 0.28em;
+  --hc-highlight-fg: #c8ff2e;
+}
+
+/* Crisp glass navbar unified with the Hole Console theme */
+.VPNavBar {
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.VPNavBar .title {
+  font-family: var(--vp-font-family-mono);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.VPFooter {
+  border-top: 1px solid var(--vp-c-divider) !important;
+  background-color: var(--vp-c-bg) !important;
+}
+
+.vp-doc :not(pre) > code {
+  font-size: 0.86em;
+  border-radius: 5px;
+}
+
+/* Keep TileUI Tabs triggers crisp and centered inside the 4px-inset track
+   (prevents VitePress's inherited 24px body line-height from overflowing TabList padding) */
+.hc-site [role='tablist'] {
+  align-items: stretch;
+  gap: 4px;
+  border: 1px solid var(--border);
+}
+
+.hc-site [role='tablist'] [role='tab'] {
+  height: 100%;
+  line-height: 1;
+}
+
+/* Clean, slim, theme-matched scrollbars (page + code containers) */
+html {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(113, 113, 122, 0.35) transparent;
+}
+
+.dark {
+  scrollbar-color: rgba(161, 161, 170, 0.28) #09090b;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: rgba(113, 113, 122, 0.32);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(113, 113, 122, 0.55);
+}
+
+html.dark::-webkit-scrollbar-track,
+.dark ::-webkit-scrollbar-track {
+  background: #09090b;
+}
+
+html.dark::-webkit-scrollbar-thumb,
+.dark ::-webkit-scrollbar-thumb {
+  background-color: rgba(161, 161, 170, 0.24);
+  border: 2px solid #09090b;
+  background-clip: content-box;
+}
+
+html.dark::-webkit-scrollbar-thumb:hover,
+.dark ::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(200, 255, 46, 0.5);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}

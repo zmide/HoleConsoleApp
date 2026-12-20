@@ -5,7 +5,8 @@ plugins {
 }
 
 group = "com.tzmax.userscript"
-version = "0.1.0"
+version = providers.gradleProperty("userscriptVersion").orNull
+    ?.takeIf { it.isNotBlank() } ?: "0.1.0"
 
 java {
     sourceCompatibility = JavaVersion.VERSION_17

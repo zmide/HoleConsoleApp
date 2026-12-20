@@ -1,11 +1,29 @@
-*.iml
-.gradle
-/local.properties
-/.idea
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
-local.properties
+# Build outputs (all Gradle modules & root)
+build/
+**/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+release-assets/
+
+# Gradle & Kotlin caches
+.gradle/
 .kotlin/
+
+# IDE & OS files
+*.iml
+/.idea/
+.DS_Store
+local.properties
+
+# Android signing & packaged binaries
+*.jks
+*.keystore
+*.apk
+*.aab
+*.ap_
+
+# Docs (VitePress)
+docs/node_modules/
+docs/.vitepress/cache/
+docs/.vitepress/dist/

@@ -1,15 +1,16 @@
 pluginManagement {
     repositories {
-        maven {
-            url = uri("https://maven.aliyun.com/repository/google")
-            content {
-                includeGroupByRegex("com\\.android.*")
-                includeGroupByRegex("com\\.google\\.android.*")
-                includeGroupByRegex("com\\.google\\.testing.*")
-                includeGroupByRegex("androidx\\..*")
+        if (!System.getenv("CI").equals("true", ignoreCase = true)) {
+            maven {
+                url = uri("https://maven.aliyun.com/repository/google")
+                content {
+                    includeGroupByRegex("com\\.android.*")
+                    includeGroupByRegex("com\\.google\\.android.*")
+                    includeGroupByRegex("com\\.google\\.testing.*")
+                    includeGroupByRegex("androidx\\..*")
+                }
             }
         }
-        mavenCentral()
         google {
             content {
                 includeGroupByRegex("com\\.android.*")
@@ -18,6 +19,7 @@ pluginManagement {
                 includeGroupByRegex("androidx\\..*")
             }
         }
+        mavenCentral()
         gradlePluginPortal()
     }
 }
@@ -25,8 +27,18 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        maven {
-            url = uri("https://maven.aliyun.com/repository/google")
+        if (!System.getenv("CI").equals("true", ignoreCase = true)) {
+            maven {
+                url = uri("https://maven.aliyun.com/repository/google")
+                content {
+                    includeGroupByRegex("com\\.android.*")
+                    includeGroupByRegex("com\\.google\\.android.*")
+                    includeGroupByRegex("com\\.google\\.testing.*")
+                    includeGroupByRegex("androidx\\..*")
+                }
+            }
+        }
+        google {
             content {
                 includeGroupByRegex("com\\.android.*")
                 includeGroupByRegex("com\\.google\\.android.*")
@@ -39,14 +51,6 @@ dependencyResolutionManagement {
             url = uri("https://jitpack.io")
             content {
                 includeGroupByRegex("com\\.github\\.MuntashirAkon.*")
-            }
-        }
-        google {
-            content {
-                includeGroupByRegex("com\\.android.*")
-                includeGroupByRegex("com\\.google\\.android.*")
-                includeGroupByRegex("com\\.google\\.testing.*")
-                includeGroupByRegex("androidx\\..*")
             }
         }
     }
