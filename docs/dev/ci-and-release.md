@@ -7,21 +7,23 @@ This repository ships with ready-to-use **GitHub Actions** workflows for continu
 | Workflow File | Trigger | Responsibilities |
 | --- | --- | --- |
 | `.github/workflows/ci.yml` | Push or PR to `main` / `master` / `next`, or manual dispatch | Runs `:userscript` and `:app` unit tests, Android Lint, builds the Debug APK & UserScript JAR artifacts, and verifies the VitePress docs build. |
-| `.github/workflows/release.yml` | Pushing a `v*` tag (e.g. `v2.1.0`), or manual `workflow_dispatch` | Runs tests → derives semantic version & monotonically increasing `versionCode` → builds signed APK & `:userscript` JAR → generates `SHA256SUMS.txt` → publishes a GitHub Release. |
+| `.github/workflows/release.yml` | Pushing a `v*` tag (e.g. `v2.1.0`), or manual `workflow_dispatch` | Three-stage isolated release: `build` (tests + unsigned APK & `:userscript` JARs) → `sign` (calls `zmide/.github` reusable signing workflow for 16KB `zipalign`, `apksigner`, and verification) → `publish` (`SHA256SUMS.txt` + GitHub Release). |
 | `.github/workflows/docs.yml` | Changes to `docs/**` or the workflow pushed to `main` / `master` / `next`, or manual dispatch | Builds the static VitePress site with pnpm and deploys directly to GitHub Pages. |
 
 ---
 
 ## Configuring Android Release Signing Secrets
 
-To automatically publish a **signed** `HoleConsole-vX.Y.Z-release.apk` when pushing a version tag, add these 4 Repository Secrets under **Settings → Secrets and variables → Actions**:
+`release.yml` delegates APK alignment and signing to the `zmide` organization reusable workflow [`zmide/.github/.github/workflows/sign-android.yml@v1`](https://github.com/zmide/.github/blob/main/docs/android-signing.md). Separating `build`, `sign`, and `publish` keeps the keystore completely isolated from Gradle build scripts and release publishing tokens.
 
-| Secret Name | Description |
-| --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | Base64-encoded keystore file (`.jks` or `.keystore`) |
-| `ANDROID_KEYSTORE_PASSWORD` | Keystore password |
-| `ANDROID_KEY_ALIAS` | Signing key alias |
-| `ANDROID_KEY_PASSWORD` | Signing key password |
+By default, secrets are inherited from **`zmide` Organization Secrets** via `secrets: inherit`. To use a repository-specific signing key instead, define the same secret names under **Settings → Secrets and variables → Actions → Repository secrets** (repository secrets automatically take precedence over organization secrets):
+
+| Secret Name | Required | Description |
+| --- | --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | Yes | Base64-encoded keystore file (`.jks` or `.keystore`) |
+| `ANDROID_KEYSTORE_PASSWORD` | Yes | Keystore password |
+| `ANDROID_KEY_ALIAS` | Yes | Signing key alias |
+| `ANDROID_KEY_PASSWORD` | No | Signing key password (defaults to `ANDROID_KEYSTORE_PASSWORD` when omitted) |
 
 ### Generate a Keystore & Export Base64
 
@@ -48,7 +50,7 @@ base64 -w 0 release.keystore
 ```
 
 ::: info Graceful fallback without signing secrets
-Even if the 4 secrets aren’t configured yet, `release.yml` still succeeds: it builds and attaches both an installable `HoleConsole-vX.Y.Z-debug.apk` and `HoleConsole-vX.Y.Z-release-unsigned.apk`, with a clear note in the generated release body.
+Even if neither organization nor repository signing secrets are configured yet, `release.yml` still succeeds: it falls back cleanly and publishes both an installable `HoleConsole-vX.Y.Z-debug.apk` and `HoleConsole-vX.Y.Z-release-unsigned.apk` with a clear note in the release body. When signed, the signing certificate SHA-256 fingerprint is automatically included in the release notes.
 :::
 
 ---

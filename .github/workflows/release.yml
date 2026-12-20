@@ -26,12 +26,17 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-and-release:
-    name: Build & Publish GitHub Release
+  build:
+    name: Test & Build Unsigned Artifacts
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      version_code: ${{ steps.meta.outputs.version_code }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
 
     steps:
       - name: Checkout repository
@@ -116,73 +121,124 @@ jobs:
       - name: Run unit tests before release
         run: ./gradlew :userscript:test :app:testDebugUnitTest --stacktrace
 
-      - name: Configure release signing keystore
-        id: signing
+      - name: Assemble unsigned release APK, fallback debug APK, and UserScript JARs
         shell: bash
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          if [[ -n "$KEYSTORE_B64" && -n "$STORE_PASS" && -n "$KEY_ALIAS" && -n "$KEY_PASS" ]]; then
-            KEYSTORE_PATH="${RUNNER_TEMP}/release.keystore"
-            printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
-            echo "SIGNING_STORE_FILE=${KEYSTORE_PATH}" >> "$GITHUB_ENV"
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-            echo "Release signing keystore configured."
-          else
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Android release signing secrets are not fully configured. Will publish unsigned release APK alongside an installable debug APK."
-          fi
-
-      - name: Assemble release artifacts
-        shell: bash
-        env:
-          SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           VERSION="${{ steps.meta.outputs.version }}"
           VERSION_CODE="${{ steps.meta.outputs.version_code }}"
 
-          TASKS=(":app:assembleRelease" ":userscript:jar" ":userscript:sourcesJar")
-          if [[ "${{ steps.signing.outputs.signed }}" != "true" ]]; then
-            TASKS+=(":app:assembleDebug")
-          fi
-
-          ./gradlew "${TASKS[@]}" \
+          ./gradlew :app:assembleRelease :app:assembleDebug :userscript:jar :userscript:sourcesJar \
             -PversionName="${VERSION}" \
             -PversionCode="${VERSION_CODE}" \
             -PuserscriptVersion="${VERSION}" \
             --stacktrace
 
+      - name: Upload unsigned release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: hole-console-unsigned-apk
+          path: app/build/outputs/apk/release/*.apk
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload fallback debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: hole-console-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload UserScript JAR artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: hole-console-userscript-jars
+          path: |
+            userscript/build/libs/userscript-${{ steps.meta.outputs.version }}.jar
+            userscript/build/libs/userscript-${{ steps.meta.outputs.version }}-sources.jar
+          retention-days: 1
+          if-no-files-found: error
+
+  sign:
+    name: Sign Release APK
+    needs: build
+    uses: zmide/.github/.github/workflows/sign-android.yml@v1
+    with:
+      artifact_name: hole-console-unsigned-apk
+      output_artifact_name: hole-console-signed-apk
+      output_filename: HoleConsole-${{ needs.build.outputs.tag }}-release.apk
+      v1_signing_enabled: 'true'
+      v2_signing_enabled: 'true'
+      v3_signing_enabled: 'true'
+      v4_signing_enabled: 'false'
+      page_alignment: '16'
+      generate_checksums: false
+      fail_if_missing_secrets: false
+      retention_days: 1
+    secrets: inherit
+
+  publish:
+    name: Publish GitHub Release
+    needs: [build, sign]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download signed release APK
+        if: ${{ needs.sign.outputs.signed == 'true' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.sign.outputs.artifact_name }}
+          path: _artifacts/signed-apk
+
+      - name: Download unsigned release APK (fallback)
+        if: ${{ needs.sign.outputs.signed != 'true' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: hole-console-unsigned-apk
+          path: _artifacts/unsigned-apk
+
+      - name: Download debug APK (fallback)
+        if: ${{ needs.sign.outputs.signed != 'true' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: hole-console-debug-apk
+          path: _artifacts/debug-apk
+
+      - name: Download UserScript JARs
+        uses: actions/download-artifact@v4
+        with:
+          name: hole-console-userscript-jars
+          path: _artifacts/userscript-jars
+
       - name: Package release assets and checksums
         shell: bash
+        env:
+          TAG: ${{ needs.build.outputs.tag }}
+          VERSION: ${{ needs.build.outputs.version }}
+          SIGNED: ${{ needs.sign.outputs.signed }}
+          CERT_SHA256: ${{ needs.sign.outputs.cert_sha256 }}
         run: |
           set -euo pipefail
-          TAG="${{ steps.meta.outputs.tag }}"
-          VERSION="${{ steps.meta.outputs.version }}"
-          SIGNED="${{ steps.signing.outputs.signed }}"
 
           OUT_DIR="release-assets"
           rm -rf "$OUT_DIR"
           mkdir -p "$OUT_DIR"
 
           if [[ "$SIGNED" == "true" ]]; then
-            APK_SRC="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
+            APK_SRC="$(find _artifacts/signed-apk -maxdepth 1 -name '*.apk' | head -n 1)"
             cp "$APK_SRC" "${OUT_DIR}/HoleConsole-${TAG}-release.apk"
           else
-            UNSIGNED_SRC="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
-            DEBUG_SRC="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)"
+            UNSIGNED_SRC="$(find _artifacts/unsigned-apk -maxdepth 1 -name '*.apk' | head -n 1)"
+            DEBUG_SRC="$(find _artifacts/debug-apk -maxdepth 1 -name '*.apk' | head -n 1)"
             cp "$UNSIGNED_SRC" "${OUT_DIR}/HoleConsole-${TAG}-release-unsigned.apk"
             cp "$DEBUG_SRC" "${OUT_DIR}/HoleConsole-${TAG}-debug.apk"
           fi
 
-          cp "userscript/build/libs/userscript-${VERSION}.jar" "${OUT_DIR}/userscript-${VERSION}.jar"
-          cp "userscript/build/libs/userscript-${VERSION}-sources.jar" "${OUT_DIR}/userscript-${VERSION}-sources.jar"
+          cp "_artifacts/userscript-jars/userscript-${VERSION}.jar" "${OUT_DIR}/userscript-${VERSION}.jar"
+          cp "_artifacts/userscript-jars/userscript-${VERSION}-sources.jar" "${OUT_DIR}/userscript-${VERSION}-sources.jar"
 
           (
             cd "$OUT_DIR"
@@ -198,9 +254,14 @@ jobs:
             cat <<EOF >> "${OUT_DIR}/RELEASE_NOTES.md"
           - **Android 安装包**：下载 \`HoleConsole-${TAG}-release.apk\` 并直接安装（要求 Android 7.0+，免 Root 无线调试需 Android 11+）。
           EOF
+            if [[ -n "$CERT_SHA256" ]]; then
+              cat <<EOF >> "${OUT_DIR}/RELEASE_NOTES.md"
+          - **签名证书 SHA-256**：\`${CERT_SHA256}\`
+          EOF
+            fi
           else
             cat <<EOF >> "${OUT_DIR}/RELEASE_NOTES.md"
-          - **Android 安装包**：当前仓库尚未配置正式签名 Secrets，普通用户请直接下载安装 \`HoleConsole-${TAG}-debug.apk\`；如需自行签名请使用 \`HoleConsole-${TAG}-release-unsigned.apk\`。
+          - **Android 安装包**：当前组织/仓库尚未配置正式签名 Secrets，普通用户请直接下载安装 \`HoleConsole-${TAG}-debug.apk\`；如需自行签名请使用 \`HoleConsole-${TAG}-release-unsigned.apk\`。
           EOF
           fi
 
@@ -215,17 +276,12 @@ jobs:
 
           ls -la "$OUT_DIR"
 
-      - name: Clean up temporary keystore
-        if: always()
-        shell: bash
-        run: rm -f "${RUNNER_TEMP}/release.keystore"
-
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          name: Hole Console ${{ steps.meta.outputs.tag }}
-          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
+          tag_name: ${{ needs.build.outputs.tag }}
+          name: Hole Console ${{ needs.build.outputs.tag }}
+          prerelease: ${{ needs.build.outputs.prerelease == 'true' }}
           draft: ${{ github.event_name == 'workflow_dispatch' && inputs.draft || false }}
           generate_release_notes: true
           body_path: release-assets/RELEASE_NOTES.md

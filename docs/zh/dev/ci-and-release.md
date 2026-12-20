@@ -7,21 +7,23 @@
 | 工作流文件 | 触发条件 | 核心职责 |
 | --- | --- | --- |
 | `.github/workflows/ci.yml` | 推送或提交 PR 到 `main` / `master` / `next`，或手动触发 | 运行 `:userscript` 与 `:app` 单元测试、Android Lint、编译 Debug APK & UserScript JAR 并上传构建产物，同时校验文档站构建。 |
-| `.github/workflows/release.yml` | 推送 `v*` 标签（如 `v2.1.0`），或手动触发 `workflow_dispatch` | 运行测试 -> 自动解析语义化版本号与递增 `versionCode` -> 打包签名 APK 与 `:userscript` JAR -> 生成 `SHA256SUMS.txt` -> 自动创建 GitHub Release。 |
+| `.github/workflows/release.yml` | 推送 `v*` 标签（如 `v2.1.0`），或手动触发 `workflow_dispatch` | 三段式隔离发布：`build`（单测 + 编译未签名 APK & `:userscript` JAR）→ `sign`（调用组织统一签名工作流 `zmide/.github` 执行 16KB 对齐、`apksigner` 签名与验签）→ `publish`（汇总 `SHA256SUMS.txt` 并创建 GitHub Release）。 |
 | `.github/workflows/docs.yml` | `docs/**` 或工作流文件更新并推送到 `main` / `master` / `next`，或手动触发 | 使用 pnpm + VitePress 构建静态文档站并直接部署到 GitHub Pages。 |
 
 ---
 
 ## 配置 Android 正式签名 Secrets
 
-为了在打 Tag 发布时自动输出**正式签名**的 `HoleConsole-vX.Y.Z-release.apk`，请在 GitHub 仓库的 **Settings -> Secrets and variables -> Actions** 中配置以下 4 个 Repository Secrets：
+`release.yml` 已接入 `zmide` 组织级可复用签名工作流 [`zmide/.github/.github/workflows/sign-android.yml@v1`](https://github.com/zmide/.github/blob/main/docs/android-signing.md)，将 **编译（`build`）**、**签名（`sign`）** 与 **发布（`publish`）** 拆分为三个权限隔离的 Job，构建阶段不会接触签名私钥。
 
-| Secret 名称 | 说明 |
-| --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | 签名证书文件（`.jks` 或 `.keystore`）的 Base64 编码字符串 |
-| `ANDROID_KEYSTORE_PASSWORD` | Keystore 密码 |
-| `ANDROID_KEY_ALIAS` | 签名密钥别名（Alias） |
-| `ANDROID_KEY_PASSWORD` | 密钥密码 |
+默认通过 `secrets: inherit` 继承 **`zmide` Organization Secrets**，如需为本仓库使用独立签名证书，可在仓库自身的 **Settings -> Secrets and variables -> Actions -> Repository secrets** 中配置以下同名 4 项（GitHub Actions 会自动优先使用仓库级 Secrets 覆盖组织级配置）：
+
+| Secret 名称 | 必填 | 说明 |
+| --- | --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | 是 | 签名证书文件（`.jks` 或 `.keystore`）的 Base64 编码字符串 |
+| `ANDROID_KEYSTORE_PASSWORD` | 是 | Keystore 密码 |
+| `ANDROID_KEY_ALIAS` | 是 | 签名密钥别名（Alias） |
+| `ANDROID_KEY_PASSWORD` | 否 | 密钥密码（留空时自动回退为 `ANDROID_KEYSTORE_PASSWORD`） |
 
 ### 生成 Keystore 并导出 Base64
 
@@ -48,7 +50,7 @@ base64 -w 0 release.keystore
 ```
 
 ::: info 未配置签名 Secrets 时的降级机制
-即使仓库尚未配置上述 4 个 Secrets，`release.yml` 仍可正常运行：它会自动同时构建并上传可直接安装的 `HoleConsole-vX.Y.Z-debug.apk` 与 `HoleConsole-vX.Y.Z-release-unsigned.apk`，并在 Release 说明中给出明确提示。
+即使组织与仓库均尚未配置上述 Secrets，`release.yml` 仍可正常运行：签名阶段会自动降级，最终发布可直接安装的 `HoleConsole-vX.Y.Z-debug.apk` 与 `HoleConsole-vX.Y.Z-release-unsigned.apk`，并在 Release 说明中给出明确提示。正式签名时 Release 说明会自动附带签名证书 SHA-256 指纹供核验。
 :::
 
 ---
