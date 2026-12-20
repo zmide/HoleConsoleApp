@@ -9,6 +9,7 @@ import com.tzmax.xhole.core.cdp.CdpEvalResult
 import com.tzmax.xhole.core.cdp.DevToolsTarget
 import com.tzmax.xhole.core.monitor.GlobalMonitorState
 import com.tzmax.xhole.core.shizuku.ShizukuState
+import com.tzmax.xhole.core.userscript.AppUserScriptAdapter
 import com.tzmax.xhole.data.db.CustomEndpointEntity
 import com.tzmax.xhole.data.db.ExclusionRuleEntity
 import com.tzmax.xhole.data.db.ExclusionRuleType
@@ -298,6 +299,80 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             container.scriptRepository.deleteById(scriptId)
             emitToast("脚本已删除")
+        }
+    }
+
+    fun importUserScriptSource(rawSource: String, fallbackName: String = "导入的 UserScript") {
+        if (rawSource.isBlank()) {
+            emitToast("脚本内容为空")
+            return
+        }
+        viewModelScope.launch {
+            val entity = AppUserScriptAdapter.fromUserScriptSource(
+                rawSource = rawSource,
+                fallbackName = fallbackName
+            )
+            val saved = container.scriptRepository.save(entity)
+            val doc = AppUserScriptAdapter.toDocument(saved)
+            if (doc.parsed.usesAssets) {
+                emitToast("已导入「${saved.name}」，正在预加载 @require/@resource 依赖...")
+                val (okCount, failed) = container.userScriptEngine.assetResolver.refreshExternalAssets(doc)
+                if (failed.isEmpty()) {
+                    emitToast("「${saved.name}」依赖缓存完成 ($okCount 项)")
+                } else {
+                    emitToast("「${saved.name}」部分依赖拉取失败 (${failed.size} 项)")
+                }
+            } else {
+                val tag = if (saved.isUserScript) "UserScript" else "脚本"
+                emitToast("已导入$tag：${saved.name}")
+            }
+        }
+    }
+
+    fun importUserScriptFromUrl(rawUrl: String) {
+        val url = rawUrl.trim()
+        if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
+            emitToast("请输入有效的 http:// 或 https:// 脚本地址")
+            return
+        }
+        viewModelScope.launch {
+            emitToast("正在下载 UserScript...")
+            val result = container.scriptResourceFetcher.fetch(url, binary = false)
+            result.onSuccess { asset ->
+                val text = asset.text.orEmpty()
+                if (text.isBlank()) {
+                    emitToast("下载内容为空")
+                } else {
+                    val fileName = url.substringAfterLast('/').substringBefore('?').ifBlank { "远程 UserScript" }
+                    importUserScriptSource(text, fallbackName = fileName)
+                }
+            }.onFailure { err ->
+                emitToast("下载失败: ${err.message ?: err.javaClass.simpleName}")
+            }
+        }
+    }
+
+    fun refreshScriptAssets(script: ScriptEntity) {
+        viewModelScope.launch {
+            val doc = AppUserScriptAdapter.toDocument(script)
+            if (!doc.parsed.usesAssets) {
+                emitToast("该脚本未声明 @require 或 @resource")
+                return@launch
+            }
+            emitToast("正在刷新「${script.name}」的外部依赖缓存...")
+            val (okCount, failed) = container.userScriptEngine.assetResolver.refreshExternalAssets(doc)
+            if (failed.isEmpty()) {
+                emitToast("依赖缓存已刷新 ($okCount 项)")
+            } else {
+                emitToast("刷新完成：成功 $okCount 项，失败 ${failed.size} 项")
+            }
+        }
+    }
+
+    fun clearScriptStorage(script: ScriptEntity) {
+        viewModelScope.launch {
+            container.scriptValueStore.clear(script.id)
+            emitToast("已清空「${script.name}」的 GM 存储数据")
         }
     }
 

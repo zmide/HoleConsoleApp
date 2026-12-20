@@ -3,11 +3,13 @@ package com.tzmax.xhole.ui.editor
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -20,7 +22,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.tzmax.xhole.R
 import com.tzmax.xhole.core.matcher.RuleValidationResult
-import com.tzmax.xhole.core.matcher.UrlPatternMatcher
+import com.tzmax.xhole.core.userscript.AppUserScriptAdapter
+import com.tzmax.xhole.data.db.ScriptEntity
 import com.tzmax.xhole.data.db.ScriptRunAt
 import com.tzmax.xhole.databinding.ActivityScriptEditorBinding
 import kotlinx.coroutines.launch
@@ -31,7 +34,23 @@ class ScriptEditorActivity : AppCompatActivity() {
     private val viewModel: ScriptEditorViewModel by viewModels()
 
     private var formPopulated = false
+    private var autoSyncedHeaderOnce = false
     private var lastMatchTestUrl: String = ""
+
+    private val importFileLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val text = runCatching {
+            contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+        }.getOrNull()
+        if (text.isNullOrBlank()) {
+            Toast.makeText(this, "读取脚本文件失败", Toast.LENGTH_SHORT).show()
+            return@registerForActivityResult
+        }
+        binding.etScriptContent.setText(text)
+        applyParsedUserScriptHeader(forceOverwrite = true, silentIfMissing = false)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -99,11 +118,33 @@ class ScriptEditorActivity : AppCompatActivity() {
             if (rule.isBlank()) {
                 binding.tilExcludeUrlRule.error = null
             } else {
-                when (val result = viewModel.validateRule(rule)) {
+                when (val result = viewModel.validateRule(rule, allowEmpty = true)) {
                     RuleValidationResult.Valid -> binding.tilExcludeUrlRule.error = null
                     is RuleValidationResult.Invalid -> binding.tilExcludeUrlRule.error = result.reason
                 }
             }
+        }
+
+        binding.etScriptContent.doAfterTextChanged { text ->
+            val source = text?.toString().orEmpty()
+            updateUserScriptSummary(source)
+            // When pasting a UserScript into a blank new editor, auto-fill metadata once
+            if (formPopulated && !autoSyncedHeaderOnce &&
+                binding.etScriptName.text.isNullOrBlank() &&
+                binding.etUrlRule.text.isNullOrBlank() &&
+                source.contains("==/UserScript==")
+            ) {
+                autoSyncedHeaderOnce = true
+                applyParsedUserScriptHeader(forceOverwrite = false, silentIfMissing = true)
+            }
+        }
+
+        binding.btnParseUserscript.setOnClickListener {
+            applyParsedUserScriptHeader(forceOverwrite = true, silentIfMissing = false)
+        }
+
+        binding.btnImportUserscriptFile.setOnClickListener {
+            importFileLauncher.launch(arrayOf("*/*"))
         }
 
         binding.btnMatchTest.setOnClickListener {
@@ -164,17 +205,12 @@ class ScriptEditorActivity : AppCompatActivity() {
                         binding.etScriptName.setText(draft.name)
                         binding.actvScriptGroup.setText(draft.groupName, false)
                         binding.switchEditorEnabled.isChecked = draft.enabled
-                        binding.toggleRunAt.check(
-                            if (draft.runAt == ScriptRunAt.DOCUMENT_START) {
-                                R.id.btn_run_at_start
-                            } else {
-                                R.id.btn_run_at_idle
-                            }
-                        )
+                        selectRunAtButton(draft.runAt)
                         binding.etUrlRule.setText(draft.urlRule)
                         binding.etExcludeUrlRule.setText(draft.excludeUrlRule)
                         binding.etTargetPackages.setText(draft.targetPackages)
                         binding.etScriptContent.setText(draft.scriptContent)
+                        updateUserScriptSummary(draft.scriptContent)
                         binding.toolbarEditor.title = if (draft.id == null) "新建脚本" else "编辑脚本"
                     }
                 }
@@ -196,12 +232,59 @@ class ScriptEditorActivity : AppCompatActivity() {
         }
     }
 
-    private fun currentRunAt(): ScriptRunAt {
-        return if (binding.toggleRunAt.checkedButtonId == R.id.btn_run_at_start) {
-            ScriptRunAt.DOCUMENT_START
-        } else {
-            ScriptRunAt.DOCUMENT_IDLE
+    private fun selectRunAtButton(runAt: ScriptRunAt) {
+        val btnId = when (runAt) {
+            ScriptRunAt.DOCUMENT_START -> R.id.btn_run_at_start
+            ScriptRunAt.DOCUMENT_BODY -> R.id.btn_run_at_body
+            ScriptRunAt.DOCUMENT_END -> R.id.btn_run_at_end
+            else -> R.id.btn_run_at_idle
         }
+        binding.toggleRunAt.check(btnId)
+    }
+
+    private fun currentRunAt(): ScriptRunAt {
+        return when (binding.toggleRunAt.checkedButtonId) {
+            R.id.btn_run_at_start -> ScriptRunAt.DOCUMENT_START
+            R.id.btn_run_at_body -> ScriptRunAt.DOCUMENT_BODY
+            R.id.btn_run_at_end -> ScriptRunAt.DOCUMENT_END
+            else -> ScriptRunAt.DOCUMENT_IDLE
+        }
+    }
+
+    private fun updateUserScriptSummary(source: String) {
+        val summary = viewModel.summarizeUserScript(source)
+        if (summary != null) {
+            binding.tvUserscriptMetaSummary.text = summary
+            binding.tvUserscriptMetaSummary.visibility = View.VISIBLE
+        } else {
+            binding.tvUserscriptMetaSummary.visibility = View.GONE
+        }
+    }
+
+    private fun applyParsedUserScriptHeader(forceOverwrite: Boolean, silentIfMissing: Boolean) {
+        val source = binding.etScriptContent.text?.toString().orEmpty()
+        val parsed = viewModel.parseHeaderForSync(source)
+        if (parsed == null) {
+            if (!silentIfMissing) {
+                Toast.makeText(this, "未检测到 // ==UserScript== 元数据块", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        if (parsed.name != null && (forceOverwrite || binding.etScriptName.text.isNullOrBlank())) {
+            binding.etScriptName.setText(parsed.name)
+        }
+        if (parsed.urlRule != null && (forceOverwrite || binding.etUrlRule.text.isNullOrBlank())) {
+            binding.etUrlRule.setText(parsed.urlRule)
+        }
+        if (parsed.excludeUrlRule != null && (forceOverwrite || binding.etExcludeUrlRule.text.isNullOrBlank())) {
+            binding.etExcludeUrlRule.setText(parsed.excludeUrlRule)
+        }
+        if (parsed.runAt != null) {
+            selectRunAtButton(parsed.runAt)
+        }
+        binding.tvUserscriptMetaSummary.text = parsed.summary
+        binding.tvUserscriptMetaSummary.visibility = View.VISIBLE
+        Toast.makeText(this, "已识别并同步 UserScript 元数据", Toast.LENGTH_SHORT).show()
     }
 
     private fun triggerSave() {
@@ -257,12 +340,28 @@ class ScriptEditorActivity : AppCompatActivity() {
     private fun showMatchTestDialog() {
         val ruleStr = binding.etUrlRule.text?.toString()?.trim().orEmpty()
         val excludeStr = binding.etExcludeUrlRule.text?.toString()?.trim().orEmpty()
-        when (val validation = UrlPatternMatcher.validate(ruleStr)) {
-            is RuleValidationResult.Invalid -> {
-                Toast.makeText(this, validation.reason, Toast.LENGTH_SHORT).show()
-                return
+        val scriptContent = binding.etScriptContent.text?.toString().orEmpty()
+
+        val previewEntity = ScriptEntity(
+            id = "preview",
+            name = binding.etScriptName.text?.toString().orEmpty().ifBlank { "Preview" },
+            urlRule = ruleStr,
+            excludeUrlRule = excludeStr.ifEmpty { null },
+            scriptContent = scriptContent
+        )
+        val previewDoc = AppUserScriptAdapter.toDocument(previewEntity)
+        if (!previewDoc.parsed.metadata.hasAnyUrlRules && ruleStr.isEmpty()) {
+            Toast.makeText(this, "请先填写 URL 匹配规则或 @match/@include 头", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (ruleStr.isNotEmpty()) {
+            when (val validation = viewModel.validateRule(ruleStr)) {
+                is RuleValidationResult.Invalid -> {
+                    Toast.makeText(this, validation.reason, Toast.LENGTH_SHORT).show()
+                    return
+                }
+                RuleValidationResult.Valid -> Unit
             }
-            RuleValidationResult.Valid -> Unit
         }
 
         val input = EditText(this).apply {
@@ -272,9 +371,14 @@ class ScriptEditorActivity : AppCompatActivity() {
         }
 
         val message = buildString {
-            append("匹配规则：$ruleStr")
+            if (ruleStr.isNotEmpty()) append("匹配规则：\n$ruleStr")
             if (excludeStr.isNotEmpty()) {
-                append("\n排除规则：$excludeStr")
+                if (isNotEmpty()) append("\n")
+                append("排除规则：\n$excludeStr")
+            }
+            if (previewDoc.parsed.hasMetadataBlock) {
+                if (isNotEmpty()) append("\n")
+                append("（含 UserScript 头 @match/@include/@exclude 规则）")
             }
         }
 
@@ -294,11 +398,10 @@ class ScriptEditorActivity : AppCompatActivity() {
                     return@setOnClickListener
                 }
                 lastMatchTestUrl = url
-                val included = UrlPatternMatcher.matches(ruleStr, url)
-                val excluded = excludeStr.isNotEmpty() && UrlPatternMatcher.matches(excludeStr, url)
+                val detail = AppUserScriptAdapter.matchesScript(previewEntity, url)
                 val tip = when {
-                    included && excluded -> "已排除（同时命中排除规则）：$url"
-                    included -> "匹配成功：$url"
+                    detail.matched -> "匹配成功 (${detail.matchedRule})：$url"
+                    detail.excludedByRule != null -> "已排除 (${detail.excludedByRule})：$url"
                     else -> "匹配失败：$url"
                 }
                 Toast.makeText(this, tip, Toast.LENGTH_SHORT).show()

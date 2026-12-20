@@ -55,6 +55,18 @@
                         android:textSize="11sp" />
 
                     <TextView
+                        android:id="@+id/tv_script_userscript"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:background="@drawable/bg_badge"
+                        android:paddingHorizontal="8dp"
+                        android:paddingVertical="2dp"
+                        android:textSize="11sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+
+                    <TextView
                         android:id="@+id/tv_script_run_at"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"

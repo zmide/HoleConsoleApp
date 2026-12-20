@@ -17,6 +17,7 @@ data class DocumentStartReport(
     val scriptId: String = "",
     val scriptName: String = "",
     val url: String = "",
+    val runAt: String = "",
     val readyState: String = "",
     val ok: Boolean = false,
     val output: String = "",

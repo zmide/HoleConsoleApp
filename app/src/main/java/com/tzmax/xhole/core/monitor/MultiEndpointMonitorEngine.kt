@@ -2,13 +2,16 @@ package com.tzmax.xhole.core.monitor
 
 import android.util.Log
 import com.google.gson.Gson
+import com.tzmax.userscript.UserScriptEngine
 import com.tzmax.xhole.core.bridge.DeviceBridgeProvider
 import com.tzmax.xhole.core.cdp.CdpEvalResult
 import com.tzmax.xhole.core.cdp.DevToolsClient
 import com.tzmax.xhole.core.cdp.DevToolsTarget
 import com.tzmax.xhole.core.cdp.DevToolsVersionInfo
 import com.tzmax.xhole.core.cdp.DocumentStartReport
+import com.tzmax.xhole.core.cdp.DocumentStartScriptBuilder
 import com.tzmax.xhole.core.cdp.PersistentTargetSession
+import com.tzmax.xhole.core.userscript.AppUserScriptAdapter
 import com.tzmax.xhole.data.db.CustomEndpointEntity
 import com.tzmax.xhole.data.db.ExclusionRuleEntity
 import com.tzmax.xhole.data.db.ExclusionRuleType
@@ -59,6 +62,9 @@ class MultiEndpointMonitorEngine(
     private val policyStore: MonitorPolicyStore,
     private val bridgeProviderSelector: () -> DeviceBridgeProvider?,
     private val appLabelResolver: (String?) -> String? = { null },
+    private val userScriptEngine: UserScriptEngine = UserScriptEngine(
+        legacyReportBindingName = DocumentStartScriptBuilder.REPORT_BINDING_NAME
+    ),
     private val gson: Gson = Gson(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val nowProvider: () -> Long = System::currentTimeMillis
@@ -99,6 +105,7 @@ class MultiEndpointMonitorEngine(
     private val running = AtomicBoolean(false)
     private val discoveryMutex = Mutex()
     private val workers = ConcurrentHashMap<String, ActiveWorker>()
+    private val manualBridgeSessions = ConcurrentHashMap<String, PersistentTargetSession>()
     private val endpointStates = ConcurrentHashMap<String, ManagedEndpointUi>()
     private val autoForwardedPorts = ConcurrentHashMap<String, Int>()
     private val versionCache = ConcurrentHashMap<String, DevToolsVersionInfo>()
@@ -133,6 +140,7 @@ class MultiEndpointMonitorEngine(
         val allWorkers = workers.values.toList()
         workers.clear()
         allWorkers.forEach { teardownWorker(it) }
+        closeAllPersistent(manualBridgeSessions)
 
         val portsToStop = autoForwardedPorts.values.toList()
         autoForwardedPorts.clear()
@@ -182,11 +190,18 @@ class MultiEndpointMonitorEngine(
             recordEvalLog(target, script, error)
             return error
         }
-        val existingPersistent = findAlivePersistentSession(wsUrl)
-        val result = if (existingPersistent != null) {
-            existingPersistent.evaluateScript(expression = script.scriptContent)
+        val doc = AppUserScriptAdapter.toDocument(script)
+        val (compiledExpression, _) = userScriptEngine.compileForImmediateEval(doc)
+        val activeSession = findAlivePersistentSession(wsUrl) ?: if (doc.parsed.requiresHostBridge) {
+            ensureManualBridgeSession(target, wsUrl)
         } else {
-            cdpClient.evaluateScript(wsUrl = wsUrl, expression = script.scriptContent)
+            null
+        }
+        val result = if (activeSession != null) {
+            activeSession.registerActiveDocument(doc)
+            activeSession.evaluateScript(expression = compiledExpression)
+        } else {
+            cdpClient.evaluateScript(wsUrl = wsUrl, expression = compiledExpression)
         }
         recordEvalLog(target, script, result)
         if (result is CdpEvalResult.Success) {
@@ -472,32 +487,52 @@ class MultiEndpointMonitorEngine(
         }
 
         val enabledScripts = scriptStore.getEnabledSnapshot()
-        val idleScripts = enabledScripts.filter { it.runAtMode == ScriptRunAt.DOCUMENT_IDLE }
-        val docStartScripts = enabledScripts.filter { script ->
-            script.runAtMode == ScriptRunAt.DOCUMENT_START && isScriptScopedToPackage(script, packageName)
+        val idleScripts = enabledScripts.filter {
+            AppUserScriptAdapter.effectiveRunAt(it) == ScriptRunAt.DOCUMENT_IDLE
+        }
+        val newDocScripts = enabledScripts.filter { script ->
+            AppUserScriptAdapter.effectiveRunAt(script).requiresNewDocumentRegistration &&
+                isScriptScopedToPackage(script, packageName)
         }
         val globalExcludeUrls = rules
             .filter { it.enabled && it.type == ExclusionRuleType.TARGET_URL }
             .map { it.pattern }
 
-        // 1. Reconcile persistent `document_start` sessions
-        if (docStartScripts.isEmpty()) {
+        val targetsNeedingBridge = allowedTargets
+            .filter { target ->
+                if (!target.isAttachable) return@filter false
+                val targetUrl = target.url.orEmpty()
+                idleScripts.any { script ->
+                    ExclusionEvaluator.evaluateScript(script, packageName, targetUrl).allowed &&
+                        AppUserScriptAdapter.toDocument(script).parsed.requiresHostBridge
+                }
+            }
+            .mapTo(HashSet()) { it.safeId }
+
+        // 1. Reconcile persistent sessions for early lifecycle scripts (document-start/body/end)
+        //    and for any idle UserScripts that require the bidirectional GM_* host bridge.
+        if (newDocScripts.isEmpty() && targetsNeedingBridge.isEmpty()) {
             closeAllPersistent(persistentSessions)
         } else {
-            val attachableAllowedIds = allowedTargets
-                .filter { it.isAttachable }
+            val desiredSessionIds = allowedTargets
+                .filter { target ->
+                    target.isAttachable && (newDocScripts.isNotEmpty() || target.safeId in targetsNeedingBridge)
+                }
                 .mapTo(HashSet()) { it.safeId }
-            val obsoleteSessionIds = persistentSessions.keys.filter { it !in attachableAllowedIds }
+            val obsoleteSessionIds = persistentSessions.keys.filter { it !in desiredSessionIds }
             obsoleteSessionIds.forEach { tid ->
                 persistentSessions.remove(tid)?.close()
             }
 
             for (target in allowedTargets) {
                 if (!isStillActive()) return false
-                if (!target.isAttachable) continue
+                if (target.safeId !in desiredSessionIds) continue
                 val tid = target.safeId
                 val wsUrl = target.webSocketDebuggerUrl.orEmpty()
                 val existing = persistentSessions[tid]
+                    ?: manualBridgeSessions.remove(wsUrl)?.takeIf { it.isAlive }?.also {
+                        persistentSessions[tid] = it
+                    }
                 val session = if (existing != null && existing.isAlive && existing.wsUrl == wsUrl) {
                     existing
                 } else {
@@ -506,6 +541,7 @@ class MultiEndpointMonitorEngine(
                         cdpClient = cdpClient,
                         targetId = tid,
                         wsUrl = wsUrl,
+                        userScriptEngine = userScriptEngine,
                         gson = gson,
                         nowProvider = nowProvider,
                         onReport = { report -> handleDocumentStartReport(target, report) },
@@ -514,7 +550,7 @@ class MultiEndpointMonitorEngine(
                 }
 
                 if (session.ensureConnected()) {
-                    session.reconcileScripts(docStartScripts, globalExcludeUrls)
+                    session.reconcileScripts(newDocScripts, globalExcludeUrls)
                 } else {
                     persistentSessions.remove(tid)?.close()
                 }
@@ -546,13 +582,17 @@ class MultiEndpointMonitorEngine(
                     if (nowProvider() - previous.lastAttemptAt < backoffMs) continue
                 }
 
+                val doc = AppUserScriptAdapter.toDocument(script)
+                val (compiledExpression, _) = userScriptEngine.compileForImmediateEval(doc)
                 val activePersistentSession = persistentSessions[target.safeId]?.takeIf { it.isAlive }
+                    ?: manualBridgeSessions[target.webSocketDebuggerUrl.orEmpty()]?.takeIf { it.isAlive }
                 val result = if (activePersistentSession != null) {
-                    activePersistentSession.evaluateScript(expression = script.scriptContent)
+                    activePersistentSession.registerActiveDocument(doc)
+                    activePersistentSession.evaluateScript(expression = compiledExpression)
                 } else {
                     cdpClient.evaluateScript(
                         wsUrl = target.webSocketDebuggerUrl.orEmpty(),
-                        expression = script.scriptContent
+                        expression = compiledExpression
                     )
                 }
                 recordEvalLog(target, script, result)
@@ -621,7 +661,32 @@ class MultiEndpointMonitorEngine(
             }
             if (match != null) return match
         }
-        return null
+        return manualBridgeSessions[wsUrl]?.takeIf { it.isAlive }
+    }
+
+    private suspend fun ensureManualBridgeSession(
+        target: DevToolsTarget,
+        wsUrl: String
+    ): PersistentTargetSession? {
+        manualBridgeSessions[wsUrl]?.takeIf { it.isAlive }?.let { return it }
+        manualBridgeSessions.remove(wsUrl)?.close()
+        val created = PersistentTargetSession(
+            cdpClient = cdpClient,
+            targetId = target.safeId,
+            wsUrl = wsUrl,
+            userScriptEngine = userScriptEngine,
+            gson = gson,
+            nowProvider = nowProvider,
+            onReport = { report -> handleDocumentStartReport(target, report) },
+            onClosed = { manualBridgeSessions.remove(wsUrl) }
+        )
+        return if (created.ensureConnected()) {
+            manualBridgeSessions[wsUrl] = created
+            created
+        } else {
+            created.close()
+            null
+        }
     }
 
     private suspend fun runDiscoveryLoop() {
@@ -668,12 +733,13 @@ class MultiEndpointMonitorEngine(
     private fun handleDocumentStartReport(target: DevToolsTarget, report: DocumentStartReport) {
         engineScope.launch {
             val status = if (report.ok) ExecutionStatus.SUCCESS else ExecutionStatus.JS_EXCEPTION
-            val prefix = if (report.readyState.isNotBlank()) "[document_start:${report.readyState}] " else "[document_start] "
+            val stage = report.runAt.ifBlank { "document-start" }
+            val prefix = if (report.readyState.isNotBlank()) "[$stage:${report.readyState}] " else "[$stage] "
             logStore.record(
                 ExecutionLogEntity(
                     timestamp = nowProvider(),
                     scriptId = report.scriptId.ifBlank { null },
-                    scriptName = report.scriptName.ifBlank { "document_start" },
+                    scriptName = report.scriptName.ifBlank { stage },
                     targetId = target.safeId,
                     targetTitle = target.displayTitle,
                     targetUrl = report.url.ifBlank { target.url.orEmpty() },

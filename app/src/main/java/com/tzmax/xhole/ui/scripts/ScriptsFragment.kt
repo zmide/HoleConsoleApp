@@ -4,10 +4,14 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
+import android.text.InputType
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.Lifecycle
@@ -17,6 +21,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.chip.Chip
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.tzmax.xhole.R
+import com.tzmax.xhole.core.userscript.AppUserScriptAdapter
 import com.tzmax.xhole.data.db.ScriptEntity
 import com.tzmax.xhole.databinding.FragmentScriptsBinding
 import com.tzmax.xhole.ui.MainViewModel
@@ -31,6 +36,14 @@ class ScriptsFragment : Fragment() {
 
     private val viewModel: MainViewModel by activityViewModels()
     private lateinit var scriptAdapter: ScriptListAdapter
+
+    private val openUserScriptLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            importUserScriptFromUri(uri)
+        }
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -67,6 +80,10 @@ class ScriptsFragment : Fragment() {
         binding.rvScripts.apply {
             layoutManager = LinearLayoutManager(requireContext())
             adapter = scriptAdapter
+        }
+
+        binding.btnImportUserscript.setOnClickListener {
+            showImportUserScriptDialog()
         }
 
         binding.fabAddScript.setOnClickListener {
@@ -131,15 +148,99 @@ class ScriptsFragment : Fragment() {
         }
     }
 
+    private fun showImportUserScriptDialog() {
+        val options = arrayOf(
+            "从本地文件导入 (.user.js / .js)",
+            "从远程 URL 安装 (GreasyFork / Raw)",
+            "粘贴 UserScript 源码导入"
+        )
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("导入 UserScript")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> openUserScriptLauncher.launch(arrayOf("*/*"))
+                    1 -> showImportFromUrlDialog()
+                    2 -> showImportFromPasteDialog()
+                }
+            }
+            .show()
+    }
+
+    private fun showImportFromUrlDialog() {
+        val input = EditText(requireContext()).apply {
+            hint = "https://greasyfork.org/scripts/.../code/script.user.js"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setPadding(48, 32, 48, 24)
+        }
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("从 URL 安装 UserScript")
+            .setView(input)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("安装") { _, _ ->
+                viewModel.importUserScriptFromUrl(input.text?.toString().orEmpty())
+            }
+            .show()
+    }
+
+    private fun showImportFromPasteDialog() {
+        val input = EditText(requireContext()).apply {
+            hint = "// ==UserScript==\n// @name ...\n// ==/UserScript=="
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 6
+            maxLines = 12
+            setPadding(48, 32, 48, 24)
+        }
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle("粘贴 UserScript 源码")
+            .setView(input)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("解析并保存") { _, _ ->
+                viewModel.importUserScriptSource(input.text?.toString().orEmpty())
+            }
+            .show()
+    }
+
+    private fun importUserScriptFromUri(uri: Uri) {
+        val ctx = requireContext()
+        val content = runCatching {
+            ctx.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+        }.getOrNull()
+        if (content.isNullOrBlank()) {
+            Toast.makeText(ctx, "无法读取所选脚本文件", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val fileName = resolveDisplayName(uri)?.removeSuffix(".user.js")?.removeSuffix(".js")
+            ?: "导入的 UserScript"
+        viewModel.importUserScriptSource(content, fallbackName = fileName)
+    }
+
+    private fun resolveDisplayName(uri: Uri): String? {
+        return runCatching {
+            requireContext().contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor ->
+                    if (cursor.moveToFirst()) cursor.getString(0) else null
+                }
+        }.getOrNull()
+    }
+
     private fun showScriptActionsDialog(script: ScriptEntity) {
-        val actions = arrayOf("编辑脚本", "复制脚本", "删除脚本")
+        val parsed = AppUserScriptAdapter.parseCached(script)
+        val actions = mutableListOf("编辑脚本", "复制脚本")
+        val showAssetRefresh = script.isUserScript || parsed.usesAssets
+        val showStorageClear = script.isUserScript || parsed.usesStorage
+        if (showAssetRefresh) actions.add("刷新 @require/@resource 缓存")
+        if (showStorageClear) actions.add("清空 GM 存储数据")
+        actions.add("删除脚本")
+
         MaterialAlertDialogBuilder(requireContext())
             .setTitle(script.name)
-            .setItems(actions) { _, which ->
-                when (which) {
-                    0 -> startActivity(ScriptEditorActivity.createEditIntent(requireContext(), script.id))
-                    1 -> viewModel.duplicateScript(script.id)
-                    2 -> confirmDeleteScript(script)
+            .setItems(actions.toTypedArray()) { _, which ->
+                when (actions[which]) {
+                    "编辑脚本" -> startActivity(ScriptEditorActivity.createEditIntent(requireContext(), script.id))
+                    "复制脚本" -> viewModel.duplicateScript(script.id)
+                    "刷新 @require/@resource 缓存" -> viewModel.refreshScriptAssets(script)
+                    "清空 GM 存储数据" -> viewModel.clearScriptStorage(script)
+                    "删除脚本" -> confirmDeleteScript(script)
                 }
             }
             .show()

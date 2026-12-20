@@ -53,4 +53,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "xhole"
-include(":app")
+include(":app", ":userscript")

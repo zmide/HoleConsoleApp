@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.tzmax.userscript.UserScriptBridgeAndAssetsTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-20T07:21:28" hostname="BinMacBook-Pro" time="0.56">
+  <properties/>
+  <testcase name="bridgeDispatcher_routesStorageXhrConnectPolicyAbortAndActions" classname="com.tzmax.userscript.UserScriptBridgeAndAssetsTest" time="0.537"/>
+  <testcase name="assetResolver_fetchesCachesAndHashesRequiresResourcesAndStorage" classname="com.tzmax.userscript.UserScriptBridgeAndAssetsTest" time="0.022"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

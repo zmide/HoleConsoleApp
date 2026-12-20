@@ -2,6 +2,7 @@ package com.tzmax.xhole.data.repository
 
 import com.tzmax.xhole.data.db.ScriptDao
 import com.tzmax.xhole.data.db.ScriptEntity
+import com.tzmax.xhole.data.db.ScriptStorageDao
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
 
@@ -20,6 +21,7 @@ interface ScriptStore {
 
 class ScriptRepository(
     private val dao: ScriptDao,
+    private val storageDao: ScriptStorageDao? = null,
     private val nowProvider: () -> Long = System::currentTimeMillis
 ) : ScriptStore {
 
@@ -73,5 +75,6 @@ class ScriptRepository(
 
     override suspend fun deleteById(id: String) {
         dao.deleteById(id)
+        storageDao?.deleteAllForScript(id)
     }
 }

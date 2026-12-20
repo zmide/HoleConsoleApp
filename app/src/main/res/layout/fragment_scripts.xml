@@ -9,22 +9,41 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <HorizontalScrollView
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:clipToPadding="false"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
             android:paddingHorizontal="12dp"
-            android:paddingVertical="6dp"
-            android:scrollbars="none">
+            android:paddingVertical="6dp">
 
-            <com.google.android.material.chip.ChipGroup
-                android:id="@+id/chip_group_script_groups"
+            <HorizontalScrollView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:clipToPadding="false"
+                android:scrollbars="none">
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/chip_group_script_groups"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    app:selectionRequired="true"
+                    app:singleLine="true"
+                    app:singleSelection="true" />
+            </HorizontalScrollView>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_import_userscript"
+                style="?attr/materialButtonOutlinedStyle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                app:selectionRequired="true"
-                app:singleLine="true"
-                app:singleSelection="true" />
-        </HorizontalScrollView>
+                android:layout_marginStart="8dp"
+                android:minHeight="36dp"
+                android:paddingHorizontal="10dp"
+                android:text="@string/action_import_userscript"
+                android:textSize="12sp" />
+        </LinearLayout>
 
         <FrameLayout
             android:layout_width="match_parent"

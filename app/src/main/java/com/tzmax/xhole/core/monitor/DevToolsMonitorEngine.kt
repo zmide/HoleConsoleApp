@@ -1,9 +1,11 @@
 package com.tzmax.xhole.core.monitor
 
+import com.tzmax.userscript.UserScriptEngine
 import com.tzmax.xhole.core.cdp.CdpEvalResult
 import com.tzmax.xhole.core.cdp.DevToolsClient
 import com.tzmax.xhole.core.cdp.DevToolsTarget
-import com.tzmax.xhole.core.matcher.UrlPatternMatcher
+import com.tzmax.xhole.core.cdp.DocumentStartScriptBuilder
+import com.tzmax.xhole.core.userscript.AppUserScriptAdapter
 import com.tzmax.xhole.data.db.ExecutionLogEntity
 import com.tzmax.xhole.data.db.ExecutionStatus
 import com.tzmax.xhole.data.db.ScriptEntity
@@ -34,6 +36,9 @@ class DevToolsMonitorEngine(
     private val cdpClient: DevToolsClient,
     private val scriptStore: ScriptStore,
     private val logStore: ExecutionLogStore,
+    private val userScriptEngine: UserScriptEngine = UserScriptEngine(
+        legacyReportBindingName = DocumentStartScriptBuilder.REPORT_BINDING_NAME
+    ),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val nowProvider: () -> Long = System::currentTimeMillis
 ) {
@@ -157,7 +162,7 @@ class DevToolsMonitorEngine(
             if (!target.isAttachable) continue
             val targetUrl = target.url.orEmpty()
             for (script in enabledScripts) {
-                if (!UrlPatternMatcher.matches(script.urlRule, targetUrl)) continue
+                if (!AppUserScriptAdapter.matchesScript(script, targetUrl).matched) continue
 
                 val key = InjectionKey(
                     targetId = target.safeId,
@@ -214,7 +219,9 @@ class DevToolsMonitorEngine(
 
     private suspend fun executeAndRecord(target: DevToolsTarget, script: ScriptEntity): CdpEvalResult {
         val wsUrl = target.webSocketDebuggerUrl.orEmpty()
-        val result = cdpClient.evaluateScript(wsUrl = wsUrl, expression = script.scriptContent)
+        val doc = AppUserScriptAdapter.toDocument(script)
+        val (compiledExpression, _) = userScriptEngine.compileForImmediateEval(doc)
+        val result = cdpClient.evaluateScript(wsUrl = wsUrl, expression = compiledExpression)
         recordLog(target, script, result)
         _state.update { current ->
             if (result is CdpEvalResult.Success) {

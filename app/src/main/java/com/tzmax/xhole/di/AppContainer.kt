@@ -3,13 +3,20 @@ package com.tzmax.xhole.di
 import android.content.Context
 import android.content.SharedPreferences
 import com.google.gson.Gson
+import com.tzmax.userscript.UserScriptEngine
 import com.tzmax.xhole.core.bridge.ActiveBridgeCoordinator
 import com.tzmax.xhole.core.bridge.InstalledAppsProvider
 import com.tzmax.xhole.core.bridge.WirelessAdbBridgeManager
+import com.tzmax.xhole.core.cdp.DocumentStartScriptBuilder
 import com.tzmax.xhole.core.cdp.OkHttpCdpClient
 import com.tzmax.xhole.core.monitor.DevToolsMonitorEngine
 import com.tzmax.xhole.core.monitor.MultiEndpointMonitorEngine
 import com.tzmax.xhole.core.shizuku.ShizukuBridgeManager
+import com.tzmax.xhole.core.userscript.AndroidScriptHostActionHandler
+import com.tzmax.xhole.core.userscript.OkHttpScriptHttpClient
+import com.tzmax.xhole.core.userscript.OkHttpScriptResourceFetcher
+import com.tzmax.xhole.core.userscript.RoomScriptAssetCache
+import com.tzmax.xhole.core.userscript.RoomScriptValueStore
 import com.tzmax.xhole.data.db.HoleDatabase
 import com.tzmax.xhole.data.migration.AndroidLegacyMigrationStateStore
 import com.tzmax.xhole.data.migration.LegacyScriptMigrator
@@ -40,7 +47,32 @@ class AppContainer(context: Context) {
 
     val database: HoleDatabase = HoleDatabase.create(appContext)
 
-    val scriptRepository: ScriptRepository = ScriptRepository(database.scriptDao())
+    val scriptRepository: ScriptRepository = ScriptRepository(
+        dao = database.scriptDao(),
+        storageDao = database.scriptStorageDao()
+    )
+
+    val scriptValueStore: RoomScriptValueStore = RoomScriptValueStore(database.scriptStorageDao())
+
+    val scriptAssetCache: RoomScriptAssetCache = RoomScriptAssetCache(database.scriptAssetCacheDao())
+
+    val scriptHttpClient: OkHttpScriptHttpClient = OkHttpScriptHttpClient(okHttpClient)
+
+    val scriptResourceFetcher: OkHttpScriptResourceFetcher = OkHttpScriptResourceFetcher(okHttpClient)
+
+    val scriptHostActionHandler: AndroidScriptHostActionHandler =
+        AndroidScriptHostActionHandler(appContext)
+
+    val userScriptEngine: UserScriptEngine = UserScriptEngine(
+        valueStore = scriptValueStore,
+        httpClient = scriptHttpClient,
+        resourceFetcher = scriptResourceFetcher,
+        assetCache = scriptAssetCache,
+        actionHandler = scriptHostActionHandler,
+        legacyReportBindingName = DocumentStartScriptBuilder.REPORT_BINDING_NAME,
+        scriptHandlerName = "HoleConsole",
+        scriptHandlerVersion = "2.1.0"
+    )
 
     val executionLogRepository: ExecutionLogRepository = ExecutionLogRepository(
         dao = database.executionLogDao(),
@@ -86,7 +118,8 @@ class AppContainer(context: Context) {
     val monitorEngine: DevToolsMonitorEngine = DevToolsMonitorEngine(
         cdpClient = cdpClient,
         scriptStore = scriptRepository,
-        logStore = executionLogRepository
+        logStore = executionLogRepository,
+        userScriptEngine = userScriptEngine
     )
 
     val multiMonitorEngine: MultiEndpointMonitorEngine = MultiEndpointMonitorEngine(
@@ -98,6 +131,7 @@ class AppContainer(context: Context) {
         policyStore = monitorPolicyRepository,
         bridgeProviderSelector = { activeBridgeCoordinator.getActiveProvider() },
         appLabelResolver = { pkg -> installedAppsProvider.resolveAppLabel(pkg) },
+        userScriptEngine = userScriptEngine,
         gson = gson
     )
 

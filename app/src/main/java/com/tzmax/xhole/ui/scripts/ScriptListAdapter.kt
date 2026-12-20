@@ -8,7 +8,9 @@ import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import com.tzmax.userscript.matcher.UserScriptUrlMatcher
 import com.tzmax.xhole.R
+import com.tzmax.xhole.core.userscript.AppUserScriptAdapter
 import com.tzmax.xhole.data.db.ScriptEntity
 import com.tzmax.xhole.data.db.ScriptRunAt
 import com.tzmax.xhole.databinding.ItemScriptBinding
@@ -38,9 +40,21 @@ class ScriptListAdapter(
             binding.tvScriptName.text = script.name
             binding.tvScriptGroup.text = script.groupName
 
-            if (script.runAtMode == ScriptRunAt.DOCUMENT_START) {
+            if (script.isUserScript) {
+                binding.tvScriptUserscript.visibility = View.VISIBLE
+                val ver = script.version?.trim()?.takeIf { it.isNotEmpty() }
+                binding.tvScriptUserscript.text = if (ver != null) "UserScript v$ver" else "UserScript"
+                binding.tvScriptUserscript.setTextColor(ContextCompat.getColor(ctx, R.color.primary))
+                binding.tvScriptUserscript.backgroundTintList =
+                    ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.badge_neutral_bg))
+            } else {
+                binding.tvScriptUserscript.visibility = View.GONE
+            }
+
+            val effectiveRunAt = AppUserScriptAdapter.effectiveRunAt(script)
+            if (effectiveRunAt != ScriptRunAt.DOCUMENT_IDLE) {
                 binding.tvScriptRunAt.visibility = View.VISIBLE
-                binding.tvScriptRunAt.text = "document_start"
+                binding.tvScriptRunAt.text = effectiveRunAt.displayLabel
                 binding.tvScriptRunAt.setTextColor(ContextCompat.getColor(ctx, R.color.status_success))
                 binding.tvScriptRunAt.backgroundTintList =
                     ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.status_success_bg))
@@ -49,8 +63,16 @@ class ScriptListAdapter(
             }
 
             val scopedApps = script.targetPackageList
+            val rules = UserScriptUrlMatcher.splitRules(script.urlRule)
             val ruleSummary = buildString {
-                append(script.urlRule)
+                if (rules.isEmpty()) {
+                    append(script.urlRule)
+                } else {
+                    append(rules.first())
+                    if (rules.size > 1) {
+                        append(" (+${rules.size - 1})")
+                    }
+                }
                 if (scopedApps.isNotEmpty()) {
                     append(" · 限定 ${scopedApps.size} 个应用")
                 }

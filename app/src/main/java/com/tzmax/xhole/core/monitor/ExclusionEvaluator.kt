@@ -3,6 +3,7 @@ package com.tzmax.xhole.core.monitor
 import com.tzmax.xhole.core.cdp.DevToolsTarget
 import com.tzmax.xhole.core.cdp.WebViewDescriptionParser
 import com.tzmax.xhole.core.matcher.UrlPatternMatcher
+import com.tzmax.xhole.core.userscript.AppUserScriptAdapter
 import com.tzmax.xhole.data.db.ExclusionRuleEntity
 import com.tzmax.xhole.data.db.ExclusionRuleType
 import com.tzmax.xhole.data.db.ScriptEntity
@@ -118,13 +119,13 @@ object ExclusionEvaluator {
             }
         }
 
-        if (!UrlPatternMatcher.matches(script.urlRule, targetUrl)) {
-            return FilterDecision(false, "URL 未命中脚本规则")
-        }
-
-        val excludeUrl = script.excludeUrlRule
-        if (!excludeUrl.isNullOrBlank() && UrlPatternMatcher.matches(excludeUrl, targetUrl)) {
-            return FilterDecision(false, "URL 命中脚本排除规则")
+        val matchDetail = AppUserScriptAdapter.matchesScript(script, targetUrl)
+        if (!matchDetail.matched) {
+            return if (matchDetail.excludedByRule != null) {
+                FilterDecision(false, "URL 命中脚本排除规则 (${matchDetail.excludedByRule})")
+            } else {
+                FilterDecision(false, "URL 未命中脚本规则")
+            }
         }
 
         return FilterDecision(true)

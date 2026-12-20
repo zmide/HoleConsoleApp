@@ -12,9 +12,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ScriptEntity::class,
         ExecutionLogEntity::class,
         CustomEndpointEntity::class,
-        ExclusionRuleEntity::class
+        ExclusionRuleEntity::class,
+        ScriptStorageEntity::class,
+        ScriptAssetCacheEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class HoleDatabase : RoomDatabase() {
@@ -22,6 +24,8 @@ abstract class HoleDatabase : RoomDatabase() {
     abstract fun executionLogDao(): ExecutionLogDao
     abstract fun customEndpointDao(): CustomEndpointDao
     abstract fun exclusionRuleDao(): ExclusionRuleDao
+    abstract fun scriptStorageDao(): ScriptStorageDao
+    abstract fun scriptAssetCacheDao(): ScriptAssetCacheDao
 
     companion object {
         private const val DB_NAME = "hole_console.db"
@@ -75,13 +79,49 @@ abstract class HoleDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE scripts ADD COLUMN is_userscript INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE scripts ADD COLUMN namespace TEXT")
+                db.execSQL("ALTER TABLE scripts ADD COLUMN version TEXT")
+                db.execSQL("ALTER TABLE scripts ADD COLUMN description TEXT")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS script_storage (
+                        script_id TEXT NOT NULL,
+                        storage_key TEXT NOT NULL,
+                        value_json TEXT NOT NULL,
+                        updated_at INTEGER NOT NULL,
+                        PRIMARY KEY(script_id, storage_key)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_script_storage_script_id ON script_storage (script_id)"
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS script_asset_cache (
+                        url TEXT NOT NULL PRIMARY KEY,
+                        content_text TEXT,
+                        content_base64 TEXT,
+                        mime_type TEXT,
+                        fetched_at INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun create(context: Context): HoleDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 HoleDatabase::class.java,
                 DB_NAME
             )
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
         }
     }

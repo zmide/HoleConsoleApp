@@ -52,7 +52,8 @@
     <!-- Scripts tab -->
     <string name="chip_all_groups">全部</string>
     <string name="action_add_script">添加脚本</string>
-    <string name="empty_scripts">还没有脚本，点击右下角“+”创建一个 JS 注入脚本</string>
+    <string name="action_import_userscript">导入 .user.js</string>
+    <string name="empty_scripts">还没有脚本，点击右下角“+”新建或点击右上角导入 UserScript (.user.js)</string>
     <string name="default_local_author">\@本地用户</string>
 
     <!-- Logs tab -->
@@ -67,15 +68,18 @@
     <string name="action_save">保存</string>
     <string name="action_match_test">匹配测试</string>
     <string name="action_select_target_apps">选择应用</string>
+    <string name="action_parse_userscript_header">识别 UserScript 头</string>
     <string name="hint_script_name">脚本名称</string>
     <string name="hint_script_group">脚本分组（如：默认分组 / 调试工具）</string>
     <string name="label_script_enabled">启用自动注入</string>
-    <string name="label_run_at">注入时机</string>
-    <string name="run_at_idle">就绪后 (document_idle)</string>
-    <string name="run_at_start">加载前 (document_start)</string>
-    <string name="hint_url_rule">URL 匹配规则</string>
-    <string name="helper_url_rule">支持 * 通配符、&lt;all_urls&gt; 或 regex:</string>
-    <string name="hint_exclude_url_rule">排除 URL 规则（可选）</string>
+    <string name="label_run_at">注入时机 (@run-at)</string>
+    <string name="run_at_idle">idle</string>
+    <string name="run_at_start">start</string>
+    <string name="run_at_body">body</string>
+    <string name="run_at_end">end</string>
+    <string name="hint_url_rule">URL 匹配规则（每行一条）</string>
+    <string name="helper_url_rule">支持 @match、* 通配符、&lt;all_urls&gt;、/regex/ 或 regex:</string>
+    <string name="hint_exclude_url_rule">排除 URL 规则（可选，每行一条）</string>
     <string name="hint_target_packages">限定生效应用包名（留空=全局）</string>
-    <string name="hint_script_content">在此输入需要注入执行的 JavaScript 代码</string>
+    <string name="hint_script_content">输入 JavaScript 代码，或粘贴完整 // ==UserScript== 脚本</string>
 </resources>
