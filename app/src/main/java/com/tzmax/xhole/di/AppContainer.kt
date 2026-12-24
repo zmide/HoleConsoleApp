@@ -7,6 +7,7 @@ import com.tzmax.userscript.UserScriptEngine
 import com.tzmax.xhole.core.bridge.ActiveBridgeCoordinator
 import com.tzmax.xhole.core.bridge.InstalledAppsProvider
 import com.tzmax.xhole.core.bridge.WirelessAdbBridgeManager
+import com.tzmax.xhole.core.bridge.WirelessPairingCoordinator
 import com.tzmax.xhole.core.cdp.DocumentStartScriptBuilder
 import com.tzmax.xhole.core.cdp.OkHttpCdpClient
 import com.tzmax.xhole.core.monitor.DevToolsMonitorEngine
@@ -134,6 +135,23 @@ class AppContainer(context: Context) {
         userScriptEngine = userScriptEngine,
         gson = gson
     )
+
+    val wirelessPairingCoordinator: WirelessPairingCoordinator = WirelessPairingCoordinator(
+        pairFn = { host, port, code, fallbackHost ->
+            wirelessAdbBridgeManager.pair(
+                host = host,
+                port = port,
+                pairingCode = code,
+                fallbackHost = fallbackHost
+            )
+        },
+        autoConnectFn = { wirelessAdbBridgeManager.autoConnect() },
+        onConnected = { multiMonitorEngine.triggerImmediateRefresh() }
+    ).also { coordinator ->
+        wirelessAdbBridgeManager.setPairingServiceListener { service ->
+            coordinator.onDiscoveredServiceChanged(service)
+        }
+    }
 
     companion object {
         private const val SETTINGS_PREFS_NAME = "hole_settings"

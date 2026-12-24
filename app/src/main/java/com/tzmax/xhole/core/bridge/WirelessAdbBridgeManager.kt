@@ -13,7 +13,6 @@ import io.github.muntashirakon.adb.AbsAdbConnectionManager
 import io.github.muntashirakon.adb.AdbPairingRequiredException
 import io.github.muntashirakon.adb.AdbStream
 import io.github.muntashirakon.adb.SafeAdbChannelHelper
-import io.github.muntashirakon.adb.android.AdbMdns
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +23,8 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.ConnectException
+import java.net.SocketTimeoutException
 import java.nio.charset.StandardCharsets
 import java.security.PrivateKey
 import java.security.cert.Certificate
@@ -90,66 +91,147 @@ class WirelessAdbBridgeManager(
     private val _state = MutableStateFlow<WirelessAdbState>(WirelessAdbState.Disconnected)
     val state: StateFlow<WirelessAdbState> = _state.asStateFlow()
 
+    private val _discoveredPairingService = MutableStateFlow<DiscoveredPairingService?>(null)
+    val discoveredPairingService: StateFlow<DiscoveredPairingService?> = _discoveredPairingService.asStateFlow()
+
     private val _discoveredPairingPort = MutableStateFlow<Int?>(null)
     val discoveredPairingPort: StateFlow<Int?> = _discoveredPairingPort.asStateFlow()
 
     private val _activeForwards = MutableStateFlow<List<ForwardEntry>>(emptyList())
     override val activeForwards: StateFlow<List<ForwardEntry>> = _activeForwards.asStateFlow()
 
+    private val discoveryLock = Any()
+    private val discoveryOwners = LinkedHashSet<String>()
+
     @Volatile
-    private var pairingMdns: AdbMdns? = null
+    private var pairingMdns: LocalAdbMdnsDiscovery? = null
+
+    @Volatile
+    private var pairingServiceListener: ((DiscoveredPairingService?) -> Unit)? = null
 
     override val providerId: String = PROVIDER_ID
     override val displayName: String = "无线调试 ADB (adbd)"
     override val isReady: Boolean
         get() = _state.value is WirelessAdbState.Connected && runCatching { connectionManager.isConnected }.getOrDefault(false)
 
-    fun startPairingPortDiscovery() {
+    fun setPairingServiceListener(listener: ((DiscoveredPairingService?) -> Unit)?) {
+        pairingServiceListener = listener
+        listener?.invoke(_discoveredPairingService.value)
+    }
+
+    fun startPairingPortDiscovery(ownerId: String = DEFAULT_DISCOVERY_OWNER) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
-        stopPairingPortDiscovery()
-        runCatching {
-            val mdns = AdbMdns(appContext, AdbMdns.SERVICE_TYPE_TLS_PAIRING) { _, port ->
-                if (port in 1..65535) {
-                    _discoveredPairingPort.value = port
-                }
-            }
-            pairingMdns = mdns
-            mdns.start()
-        }.onFailure { error ->
-            Log.w(TAG, "Failed to start mDNS pairing discovery", error)
+        val shouldStart = synchronized(discoveryLock) {
+            discoveryOwners.add(ownerId)
+            pairingMdns == null
+        }
+        if (shouldStart) {
+            startDiscoveryInternal()
         }
     }
 
-    fun stopPairingPortDiscovery() {
-        runCatching { pairingMdns?.stop() }
-        pairingMdns = null
-        _discoveredPairingPort.value = null
+    fun stopPairingPortDiscovery(ownerId: String = DEFAULT_DISCOVERY_OWNER) {
+        val toStop = synchronized(discoveryLock) {
+            discoveryOwners.remove(ownerId)
+            if (discoveryOwners.isEmpty()) {
+                val existing = pairingMdns
+                pairingMdns = null
+                existing
+            } else {
+                null
+            }
+        }
+        if (toStop != null) {
+            runCatching { toStop.release() }
+            updateDiscoveredPairingService(null)
+        }
+    }
+
+    fun restartPairingPortDiscovery() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val old = synchronized(discoveryLock) {
+            val existing = pairingMdns
+            pairingMdns = null
+            existing
+        }
+        runCatching { old?.release() }
+        updateDiscoveredPairingService(null)
+        val hasOwners = synchronized(discoveryLock) { discoveryOwners.isNotEmpty() }
+        if (hasOwners) {
+            startDiscoveryInternal()
+        }
+    }
+
+    private fun startDiscoveryInternal() {
+        val mdns = LocalAdbMdnsDiscovery(
+            context = appContext,
+            ioDispatcher = ioDispatcher,
+            onServiceFound = { service ->
+                updateDiscoveredPairingService(service)
+            },
+            onServiceLost = {
+                updateDiscoveredPairingService(null)
+            }
+        )
+        val started = synchronized(discoveryLock) {
+            if (discoveryOwners.isEmpty() || pairingMdns != null) {
+                false
+            } else {
+                pairingMdns = mdns
+                true
+            }
+        }
+        if (started) {
+            mdns.start()
+        } else {
+            mdns.release()
+        }
+    }
+
+    private fun updateDiscoveredPairingService(service: DiscoveredPairingService?) {
+        _discoveredPairingService.value = service
+        _discoveredPairingPort.value = service?.port
+        pairingServiceListener?.invoke(service)
     }
 
     suspend fun pair(
         host: String = DEFAULT_HOST,
         port: Int,
-        pairingCode: String
+        pairingCode: String,
+        fallbackHost: String? = null
     ): Result<Unit> = withContext(ioDispatcher) {
         val cleanHost = host.trim().ifEmpty { DEFAULT_HOST }
-        val cleanCode = pairingCode.trim()
+        val cleanCode = PairingInputParser.normalizeInput(pairingCode).filter { it.isDigit() }
+        val cleanFallback = fallbackHost?.trim()?.takeIf { it.isNotEmpty() && it != cleanHost }
         if (port !in 1..65535) {
             return@withContext Result.failure(IllegalArgumentException("配对端口必须在 1-65535 之间"))
         }
         if (cleanCode.length < 4) {
-            return@withContext Result.failure(IllegalArgumentException("请输入有效的无线调试配对码"))
+            return@withContext Result.failure(IllegalArgumentException("请输入有效的 6 位无线调试配对码"))
         }
 
         _state.value = WirelessAdbState.Pairing
         runCatching {
-            val ok = connectionManager.pair(cleanHost, port, cleanCode)
+            val ok = try {
+                connectionManager.pair(cleanHost, port, cleanCode)
+            } catch (connectError: ConnectException) {
+                if (cleanFallback != null) {
+                    Log.w(TAG, "Pairing TCP connect refused on $cleanHost:$port, retrying $cleanFallback:$port")
+                    connectionManager.pair(cleanFallback, port, cleanCode)
+                } else {
+                    throw connectError
+                }
+            }
             if (!ok) {
                 throw IOException("无线调试配对未成功，请确认配对码和端口是否正确")
             }
             _state.value = WirelessAdbState.Disconnected
         }.onFailure { error ->
             Log.e(TAG, "Wireless ADB pairing failed", error)
-            _state.value = WirelessAdbState.Error("配对失败: ${error.message ?: error.javaClass.simpleName}")
+            val friendly = formatPairingError(error, cleanHost, port)
+            _state.value = WirelessAdbState.Error(friendly)
+        }.recoverCatching { error ->
+            throw IOException(formatPairingError(error, cleanHost, port), error)
         }
     }
 
@@ -247,9 +329,35 @@ class WirelessAdbBridgeManager(
     }
 
     fun release() {
-        stopPairingPortDiscovery()
+        val toStop = synchronized(discoveryLock) {
+            discoveryOwners.clear()
+            val existing = pairingMdns
+            pairingMdns = null
+            existing
+        }
+        runCatching { toStop?.release() }
+        updateDiscoveredPairingService(null)
         forwarder.shutdown()
         runCatching { connectionManager.close() }
+    }
+
+    private fun formatPairingError(error: Throwable, host: String, port: Int): String {
+        val raw = error.message.orEmpty()
+        return when {
+            error is ConnectException ->
+                "无法连接配对端口 $host:$port，请确认系统「使用配对码配对设备」弹窗保持打开且端口正确"
+            error is SocketTimeoutException ->
+                "连接配对端口超时 ($host:$port)，请确认处于同一 Wi-Fi 且配对弹窗未关闭"
+            raw.contains("EOF", ignoreCase = true) ||
+                raw.contains("spake", ignoreCase = true) ||
+                raw.contains("decryption", ignoreCase = true) ||
+                raw.contains("bad record", ignoreCase = true) ||
+                raw.contains("alert", ignoreCase = true) ||
+                raw.contains("failed", ignoreCase = true) ->
+                "配对码校验失败或弹窗已刷新，请核对系统当前显示的 6 位配对码后重试"
+            raw.isNotBlank() -> "配对失败：$raw"
+            else -> "配对失败：${error.javaClass.simpleName}"
+        }
     }
 
     private fun runShellCommand(command: String): String {
@@ -307,5 +415,6 @@ class WirelessAdbBridgeManager(
         private const val TAG = "WirelessAdbBridge"
         const val PROVIDER_ID = "wireless_adb"
         private const val DEFAULT_HOST = "127.0.0.1"
+        private const val DEFAULT_DISCOVERY_OWNER = "default"
     }
 }

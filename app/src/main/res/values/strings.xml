@@ -2,6 +2,7 @@
     <string name="app_name">Hole Console</string>
     <string name="title_activity_script_editor">编辑脚本</string>
     <string name="title_activity_exclusions">排除规则与黑白名单</string>
+    <string name="title_activity_wireless_pairing">无线调试配对</string>
 
     <!-- Bottom navigation -->
     <string name="nav_monitor">监控</string>
@@ -82,4 +83,87 @@
     <string name="hint_exclude_url_rule">排除 URL 规则（可选，每行一条）</string>
     <string name="hint_target_packages">限定生效应用包名（留空=全局）</string>
     <string name="hint_script_content">输入 JavaScript 代码，或粘贴完整 // ==UserScript== 脚本</string>
+
+    <!-- Wireless ADB Pairing: Notification, Floating Overlay, Tile, Activity -->
+    <string name="notif_channel_pairing_name">无线调试配对助手</string>
+    <string name="notif_channel_pairing_desc">用于在系统设置配对弹窗上方通过通知栏直接输入 6 位无线调试配对码</string>
+    <string name="notif_pairing_searching_title">正在搜索无线调试配对服务…</string>
+    <string name="notif_pairing_searching_text">请打开「无线调试 -> 使用配对码配对设备」，或点此手动输入</string>
+    <string name="notif_pairing_searching_big_text">请进入系统「开发者选项 -> 无线调试 -> 使用配对码配对设备」并停留在弹窗页。发现端口后会自动提醒；若长时间未探测到，可直接点「手动输入」回复「端口 配对码」（如 37123 123456）。</string>
+    <string name="notif_pairing_found_title">已找到配对服务（端口 %1$d）</string>
+    <string name="notif_pairing_found_text">请勿退出当前页面，点击「输入配对码」直接填入 6 位配对码</string>
+    <string name="notif_pairing_found_big_text">已自动发现本机配对端口 %1$d。请保持停留在系统配对码弹窗页，点击下方「输入配对码」直接输入 6 位配对码即可完成配对。</string>
+    <string name="notif_pairing_working_title">正在进行无线调试配对…</string>
+    <string name="notif_pairing_working_text">正在验证 %1$s:%2$d</string>
+    <string name="notif_pairing_connecting_title">配对成功，正在自动连接 ADB…</string>
+    <string name="notif_pairing_connecting_text">正在自动探测本机无线调试连接端口</string>
+    <string name="notif_pairing_success_title">无线调试配对成功</string>
+    <string name="notif_pairing_failed_title">无线调试配对失败</string>
+    <string name="notif_action_enter_code">输入配对码</string>
+    <string name="notif_action_retry_code">重新输入</string>
+    <string name="notif_action_manual_reply">手动输入</string>
+    <string name="notif_action_show_overlay">悬浮窗</string>
+    <string name="notif_action_stop_pairing">停止</string>
+    <string name="notif_input_hint_with_port">输入 6 位配对码（端口 %1$d）</string>
+    <string name="notif_input_hint_manual">输入「端口 配对码」（如 37123 123456）</string>
+
+    <string name="overlay_pairing_title">无线 ADB 配对</string>
+    <string name="overlay_mode_system_ime">系统键盘</string>
+    <string name="overlay_mode_builtin_keypad">数字键盘</string>
+    <string name="overlay_action_minimize">收起为悬浮球</string>
+    <string name="overlay_action_close">关闭</string>
+    <string name="overlay_status_searching">正在自动探测端口…若未探测到可点左侧手填</string>
+    <string name="overlay_status_service_found">已自动探测端口 %1$d，请输入 6 位配对码</string>
+    <string name="overlay_status_pairing">正在向端口 %1$d 校验配对码…</string>
+    <string name="overlay_status_connecting">配对成功！正在自动连接无线 ADB…</string>
+    <string name="overlay_status_completed">配对已完成</string>
+    <string name="overlay_label_port">配对端口</string>
+    <string name="overlay_port_tag_auto">自动</string>
+    <string name="overlay_port_tag_manual">手动</string>
+    <string name="overlay_hint_port">端口</string>
+    <string name="overlay_label_code">6 位配对码</string>
+    <string name="overlay_hint_code">000000</string>
+    <string name="overlay_key_clear">清空</string>
+    <string name="overlay_action_pair">立即配对</string>
+    <string name="overlay_action_pairing_busy">配对校验中…</string>
+    <string name="overlay_action_connecting_busy">正在自动连接…</string>
+    <string name="overlay_action_return_app">返回 Hole Console</string>
+    <string name="overlay_bubble_searching">ADB 配对 · 搜索中</string>
+    <string name="overlay_bubble_found">已发现:%1$d</string>
+    <string name="overlay_bubble_pairing">ADB 配对中…</string>
+    <string name="overlay_bubble_connecting">正在连接…</string>
+    <string name="overlay_bubble_completed">配对成功</string>
+    <string name="overlay_bubble_failed">配对失败 · 点此重试</string>
+    <string name="toast_overlay_permission_required">请先授予「显示在其他应用上层」悬浮窗权限</string>
+    <string name="toast_overlay_show_failed">无法显示悬浮窗，请检查系统悬浮窗权限设置</string>
+
+    <string name="tile_wireless_pairing_label">无线 ADB 配对</string>
+    <string name="tile_subtitle_idle">点击启动配对</string>
+    <string name="tile_subtitle_searching">搜索配对端口中</string>
+    <string name="tile_subtitle_found">端口 %1$d 就绪</string>
+
+    <string name="pairing_android_version_warning">当前系统低于 Android 11，不支持无线调试配对码配对。请使用电脑执行 adb tcpip 5555 后，返回监控页点击「直连端口」连接 127.0.0.1:5555。</string>
+    <string name="pairing_section_status">配对服务状态</string>
+    <string name="pairing_steps_overview">操作流程：1. 开启下方任一免切屏输入方式（通知栏或悬浮窗） → 2. 打开「开发者选项 -> 无线调试 -> 使用配对码配对设备」 → 3. 停留在配对弹窗页直接填入 6 位配对码，成功后自动连接 ADB。</string>
+    <string name="pairing_action_open_dev_options">打开开发者选项</string>
+    <string name="pairing_action_done_back">配对完成 · 返回监控页</string>
+    <string name="pairing_method_notification_title">方式一：通知栏直接输入（推荐，参考 Shizuku）</string>
+    <string name="pairing_method_notification_desc">在后台自动发现本机无线配对端口，并弹出「输入配对码」快捷回复通知，无需离开设置页面。若路由器或系统限制 mDNS 未自动发现端口，也可在通知栏直接回复「端口 配对码」（如 37123 123456）。</string>
+    <string name="pairing_method_notification_oem_tip">提示：小米 HyperOS/MIUI 等部分机型在自定义通知样式下可能隐藏快捷回复按钮，可切换原生通知样式或直接使用下方「悬浮窗配对助手」。</string>
+    <string name="pairing_action_enable_notification">开启通知权限</string>
+    <string name="pairing_action_start_notif_and_settings">开启通知栏配对并去设置</string>
+    <string name="pairing_action_restart_mdns">重新探测</string>
+    <string name="pairing_method_overlay_title">方式二：悬浮窗配对助手（免拉通知栏 / 兼容各厂商）</string>
+    <string name="pairing_method_overlay_desc">在系统配对弹窗上方悬浮可拖动小窗口，默认采用防失焦内置数字键盘（不抢占系统弹窗焦点、不弹大键盘遮挡配对码），自动填入探测端口并支持手改端口或一键切换系统键盘。</string>
+    <string name="pairing_action_grant_overlay">授予悬浮窗权限</string>
+    <string name="pairing_action_overlay_and_settings">开启悬浮窗并去设置</string>
+    <string name="pairing_action_show_overlay">显示悬浮窗</string>
+    <string name="pairing_action_hide_overlay">关闭悬浮窗</string>
+    <string name="pairing_method_other_title">方式三：快捷开关磁贴 &amp; 手动 / 分屏配对</string>
+    <string name="pairing_method_tile_desc">可在下拉快捷开关面板编辑添加「无线 ADB 配对」磁贴，在系统设置页面内随时一键唤起配对悬浮窗或通知搜索；也可配合系统分屏 / 小窗或跨局域网设备在下方手动配对。</string>
+    <string name="pairing_manual_subtitle">手动 / 分屏 / 局域网配对</string>
+    <string name="pairing_hint_host">主机地址（本机默认 127.0.0.1）</string>
+    <string name="pairing_hint_port">配对端口（自动探测）</string>
+    <string name="pairing_hint_code">6 位无线配对码</string>
+    <string name="pairing_action_manual_pair">立即配对</string>
 </resources>

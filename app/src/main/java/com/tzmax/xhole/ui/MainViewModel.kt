@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.tzmax.xhole.HoleApplication
 import com.tzmax.xhole.core.bridge.WirelessAdbState
+import com.tzmax.xhole.core.bridge.WirelessPairingUiState
 import com.tzmax.xhole.core.cdp.CdpEvalResult
 import com.tzmax.xhole.core.cdp.DevToolsTarget
 import com.tzmax.xhole.core.monitor.GlobalMonitorState
@@ -51,6 +52,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val logFilter: StateFlow<LogFilter> = _logFilter.asStateFlow()
 
     val wirelessAdbState: StateFlow<WirelessAdbState> = container.wirelessAdbBridgeManager.state
+    val pairingUiState: StateFlow<WirelessPairingUiState> = container.wirelessPairingCoordinator.uiState
     val discoveredPairingPort: StateFlow<Int?> = container.wirelessAdbBridgeManager.discoveredPairingPort
     val shizukuState: StateFlow<ShizukuState> = container.shizukuBridgeManager.shizukuState
     val monitorPolicy: StateFlow<MonitorPolicy> = container.monitorPolicyRepository.policy

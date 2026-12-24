@@ -3,7 +3,6 @@ package com.tzmax.xhole.ui.monitor
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.os.Bundle
-import android.provider.Settings
 import android.text.InputType
 import android.view.LayoutInflater
 import android.view.View
@@ -21,14 +20,16 @@ import androidx.recyclerview.widget.DividerItemDecoration
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.tzmax.xhole.R
+import com.tzmax.xhole.core.bridge.PairingSessionPhase
 import com.tzmax.xhole.core.bridge.WirelessAdbState
+import com.tzmax.xhole.core.bridge.WirelessPairingUiState
 import com.tzmax.xhole.core.cdp.DevToolsTarget
 import com.tzmax.xhole.core.monitor.EndpointHealth
 import com.tzmax.xhole.core.shizuku.ShizukuState
 import com.tzmax.xhole.databinding.FragmentMonitorBinding
 import com.tzmax.xhole.ui.MainViewModel
 import com.tzmax.xhole.ui.exclusions.ExclusionRulesActivity
-import kotlinx.coroutines.Job
+import com.tzmax.xhole.ui.pairing.WirelessPairingActivity
 import kotlinx.coroutines.launch
 
 class MonitorFragment : Fragment() {
@@ -88,7 +89,9 @@ class MonitorFragment : Fragment() {
 
         // Wireless ADB buttons
         binding.btnAdbAutoConnect.setOnClickListener { viewModel.autoConnectWirelessAdb() }
-        binding.btnAdbPair.setOnClickListener { showWirelessPairingDialog() }
+        binding.btnAdbPair.setOnClickListener {
+            startActivity(WirelessPairingActivity.createIntent(requireContext()))
+        }
         binding.btnAdbDirect.setOnClickListener { showDirectAdbConnectDialog() }
         binding.btnAdbDisconnect.setOnClickListener { viewModel.disconnectWirelessAdb() }
 
@@ -130,6 +133,12 @@ class MonitorFragment : Fragment() {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     viewModel.wirelessAdbState.collect { state -> renderWirelessAdbState(state) }
+                }
+
+                launch {
+                    viewModel.pairingUiState.collect { pairingState ->
+                        renderPairingSessionHint(pairingState)
+                    }
                 }
 
                 launch {
@@ -223,8 +232,29 @@ class MonitorFragment : Fragment() {
         binding.btnAdbDisconnect.visibility = if (showDisconnect) View.VISIBLE else View.GONE
         binding.tvBridgeSummary.text = when (state) {
             is WirelessAdbState.Error -> "无线调试异常：${state.message}"
-            WirelessAdbState.PairingRequired -> "首次使用请先点击「无线配对」，在系统开发者选项 -> 无线调试中获取 6 位配对码"
+            WirelessAdbState.PairingRequired -> "首次使用请先点击「无线配对」，支持通知栏直接回复或悬浮窗输入 6 位配对码"
             else -> viewModel.getBridgeSummary()
+        }
+        renderPairingSessionHint(viewModel.pairingUiState.value)
+    }
+
+    private fun renderPairingSessionHint(pairingState: WirelessPairingUiState) {
+        if (!pairingState.isServiceRunning) {
+            binding.btnAdbPair.setText(R.string.action_adb_pair)
+            return
+        }
+        binding.btnAdbPair.text = "配对中"
+        if (viewModel.wirelessAdbState.value !is WirelessAdbState.Connected) {
+            binding.tvBridgeSummary.text = when (val phase = pairingState.phase) {
+                is PairingSessionPhase.ServiceFound ->
+                    "配对助手运行中：已发现端口 ${phase.service.port}，请在通知栏或悬浮窗输入 6 位配对码"
+                is PairingSessionPhase.Pairing ->
+                    "正在校验配对码 (${phase.host}:${phase.port})..."
+                is PairingSessionPhase.PairedConnecting ->
+                    "配对成功，正在自动连接无线调试 ADB..."
+                else ->
+                    "配对助手运行中：正在搜索本机无线调试配对服务（可在通知栏或悬浮窗输入配对码）"
+            }
         }
     }
 
@@ -271,65 +301,6 @@ class MonitorFragment : Fragment() {
         binding.tvShizukuDetail.text = detail
         binding.btnShizukuAction.setText(actionRes)
         binding.tvBridgeSummary.text = viewModel.getBridgeSummary()
-    }
-
-    private fun showWirelessPairingDialog() {
-        val ctx = requireContext()
-        val layout = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(48, 24, 48, 8)
-        }
-        val etHost = EditText(ctx).apply {
-            hint = "主机地址 (默认 127.0.0.1)"
-            setText("127.0.0.1")
-        }
-        val etPort = EditText(ctx).apply {
-            hint = "配对端口（自动探测中，也可手动填写）"
-            inputType = InputType.TYPE_CLASS_NUMBER
-        }
-        val etCode = EditText(ctx).apply {
-            hint = "6 位无线配对码"
-            inputType = InputType.TYPE_CLASS_NUMBER
-        }
-        layout.addView(etHost)
-        layout.addView(etPort)
-        layout.addView(etCode)
-
-        viewModel.startPairingPortDiscovery()
-        val discoveryJob: Job = viewLifecycleOwner.lifecycleScope.launch {
-            viewModel.discoveredPairingPort.collect { port ->
-                if (port != null && etPort.text.isNullOrBlank()) {
-                    etPort.setText(port.toString())
-                }
-            }
-        }
-
-        val dialog = MaterialAlertDialogBuilder(ctx)
-            .setTitle("无线调试配对 (Android 11+)")
-            .setMessage("请在「开发者选项 -> 无线调试 -> 使用配对码配对设备」中查看端口与 6 位配对码（建议分屏操作）。")
-            .setView(layout)
-            .setNeutralButton("打开开发者选项") { _, _ ->
-                runCatching {
-                    startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
-                }.onFailure {
-                    Toast.makeText(ctx, "无法直接跳转，请手动打开系统开发者选项", Toast.LENGTH_SHORT).show()
-                }
-            }
-            .setNegativeButton("取消", null)
-            .setPositiveButton("配对") { _, _ ->
-                viewModel.pairWirelessAdb(
-                    host = etHost.text?.toString().orEmpty(),
-                    portRaw = etPort.text?.toString().orEmpty(),
-                    code = etCode.text?.toString().orEmpty()
-                )
-            }
-            .create()
-
-        dialog.setOnDismissListener {
-            discoveryJob.cancel()
-            viewModel.stopPairingPortDiscovery()
-        }
-        dialog.show()
     }
 
     private fun showDirectAdbConnectDialog() {

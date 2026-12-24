@@ -17,11 +17,14 @@ Hole Console includes a built-in on-device ADB client (powered by `libadb-androi
 
 ### First-Time Wireless Pairing (Android 11+)
 
+Most Android OEM ROMs immediately cancel the **Pair device with pairing code** dialog and invalidate the pairing code the moment you switch apps. Inspired by Shizuku, Hole Console provides **multiple stay-in-Settings pairing methods**:
+
 1. Connect your phone to Wi-Fi (most Android devices require Wi-Fi to enable Wireless debugging).
-2. Open **Settings → Developer options → Wireless debugging** and toggle it on.
-3. In Hole Console’s **Monitor** (`监控`) tab, tap **Wireless Pair** (`无线配对`).
-4. Open Android’s **Pair device with pairing code** screen in **split-screen** or a **floating window** alongside Hole Console (some systems invalidate the pairing code the moment you switch apps).
-5. Verify the host (`127.0.0.1` by default), pairing port (auto-filled via mDNS when available), and **6-digit pairing code**, then tap **Pair** (`配对`).
+2. In Hole Console’s **Monitor** (`监控`) tab, tap **Wireless Pair** (`无线配对`) to open the dedicated Pairing Center, then pick whichever method fits your device best:
+   - **Notification Bar Direct Reply (Recommended, Shizuku-style)**: Tap **Start Notification Pairing & Open Settings**. Stay on Android’s **Developer options → Wireless debugging → Pair device with pairing code** dialog—Hole Console discovers the pairing port over mDNS in the background and pops up an inline **Enter pairing code** notification reply box. Even if mDNS is blocked on your network, you can reply with `port code` (e.g. `37123 123456`).
+   - **Floating Pairing Overlay (Best for OEMs with restricted notifications)**: Grant **Display over other apps** and tap **Start Overlay & Open Settings**. A compact draggable, collapsible floating card appears right above Android’s pairing dialog with a focus-free built-in numeric keypad (never steals window focus or covers the pairing code with a full keyboard), auto-filled mDNS port, manual port editing, and a 1-tap system keyboard toggle.
+   - **Quick Settings Tile & Manual / Split-Screen Form**: Add the **Wireless ADB Pairing** tile to Android Quick Settings to summon the floating window or notification search right from Settings, or use the manual form at the bottom of the Pairing Center for split-screen / LAN remote devices.
+3. Once pairing succeeds, Hole Console automatically connects to Wireless Debugging ADB so you can return and start monitoring right away.
 
 ### Everyday Reconnecting
 

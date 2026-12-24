@@ -1,6 +1,7 @@
 package com.tzmax.xhole.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -19,6 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.tzmax.xhole.R
 import com.tzmax.xhole.databinding.ActivityMainBinding
+import com.tzmax.xhole.service.WirelessPairingService
 import com.tzmax.xhole.ui.logs.LogsFragment
 import com.tzmax.xhole.ui.monitor.MonitorFragment
 import com.tzmax.xhole.ui.scripts.ScriptsFragment
@@ -47,6 +49,20 @@ class MainActivity : AppCompatActivity() {
         showTab(activeTabTag)
         observeToasts()
         requestNotificationPermissionIfNeeded()
+        handleIncomingIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(WirelessPairingService.EXTRA_STOP_PAIRING_SERVICE, false) == true) {
+            WirelessPairingService.stop(this)
+            intent.removeExtra(WirelessPairingService.EXTRA_STOP_PAIRING_SERVICE)
+        }
     }
 
     override fun onResume() {

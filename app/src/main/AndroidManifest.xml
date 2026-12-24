@@ -8,6 +8,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
@@ -45,6 +46,13 @@
             android:label="@string/title_activity_exclusions"
             android:windowSoftInputMode="adjustResize" />
 
+        <activity
+            android:name=".ui.pairing.WirelessPairingActivity"
+            android:exported="false"
+            android:label="@string/title_activity_wireless_pairing"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize" />
+
         <service
             android:name=".service.MonitorForegroundService"
             android:exported="false"
@@ -52,6 +60,26 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Local Chrome/WebView DevTools protocol monitoring and script injection" />
+        </service>
+
+        <service
+            android:name=".service.WirelessPairingService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Wireless ADB pairing mDNS discovery, notification direct reply, and floating pairing overlay" />
+        </service>
+
+        <service
+            android:name=".service.WirelessPairingTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_wireless_pair"
+            android:label="@string/tile_wireless_pairing_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
         </service>
 
         <provider
