@@ -15,6 +15,7 @@ import io.github.muntashirakon.adb.AdbStream
 import io.github.muntashirakon.adb.SafeAdbChannelHelper
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,6 +25,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.ConnectException
+import java.net.NetworkInterface
 import java.net.SocketTimeoutException
 import java.nio.charset.StandardCharsets
 import java.security.PrivateKey
@@ -35,7 +37,10 @@ sealed interface WirelessAdbState {
     data object Pairing : WirelessAdbState
     data object Connecting : WirelessAdbState
     data object PairingRequired : WirelessAdbState
-    data class Connected(val endpointLabel: String) : WirelessAdbState
+    data class Connected(
+        val endpointLabel: String,
+        val isRemoteDevice: Boolean = false
+    ) : WirelessAdbState
     data class Error(val message: String) : WirelessAdbState
 }
 
@@ -103,6 +108,14 @@ class WirelessAdbBridgeManager(
     private val discoveryLock = Any()
     private val discoveryOwners = LinkedHashSet<String>()
 
+    private val lanDiscoveryLock = Any()
+    private val lanDiscoveryOwners = LinkedHashSet<String>()
+    private val lanMdnsDiscovery = LanAdbMdnsDiscovery(
+        context = appContext,
+        ioDispatcher = ioDispatcher
+    )
+    val lanEndpoints: StateFlow<List<LanAdbEndpoint>> = lanMdnsDiscovery.endpoints
+
     @Volatile
     private var pairingMdns: LocalAdbMdnsDiscovery? = null
 
@@ -110,9 +123,48 @@ class WirelessAdbBridgeManager(
     private var pairingServiceListener: ((DiscoveredPairingService?) -> Unit)? = null
 
     override val providerId: String = PROVIDER_ID
-    override val displayName: String = "无线调试 ADB (adbd)"
+    override val displayName: String
+        get() = when (val s = _state.value) {
+            is WirelessAdbState.Connected ->
+                if (s.isRemoteDevice) "局域网无线 ADB (${s.endpointLabel})" else "无线调试 ADB (adbd)"
+            else -> "无线调试 ADB (adbd)"
+        }
     override val isReady: Boolean
         get() = _state.value is WirelessAdbState.Connected && runCatching { connectionManager.isConnected }.getOrDefault(false)
+
+    val isConnectedToRemoteDevice: Boolean
+        get() = (_state.value as? WirelessAdbState.Connected)?.isRemoteDevice == true
+
+    val activeTargetKey: String?
+        get() = (_state.value as? WirelessAdbState.Connected)?.let { "wireless:${it.endpointLabel}" }
+
+    fun startLanDiscovery(ownerId: String) {
+        val shouldStart = synchronized(lanDiscoveryLock) {
+            val wasEmpty = lanDiscoveryOwners.isEmpty()
+            lanDiscoveryOwners.add(ownerId)
+            wasEmpty
+        }
+        if (shouldStart) {
+            lanMdnsDiscovery.start()
+        }
+    }
+
+    fun stopLanDiscovery(ownerId: String) {
+        val shouldStop = synchronized(lanDiscoveryLock) {
+            lanDiscoveryOwners.remove(ownerId)
+            lanDiscoveryOwners.isEmpty()
+        }
+        if (shouldStop) {
+            lanMdnsDiscovery.stop()
+        }
+    }
+
+    fun restartLanDiscovery() {
+        val hasOwners = synchronized(lanDiscoveryLock) { lanDiscoveryOwners.isNotEmpty() }
+        if (hasOwners) {
+            lanMdnsDiscovery.restart()
+        }
+    }
 
     fun setPairingServiceListener(listener: ((DiscoveredPairingService?) -> Unit)?) {
         pairingServiceListener = listener
@@ -242,9 +294,45 @@ class WirelessAdbBridgeManager(
             if (!ok || !connectionManager.isConnected) {
                 throw IOException("未发现可用无线调试端口，请确认已在开发者选项开启「无线调试」")
             }
-            _state.value = WirelessAdbState.Connected("本机无线调试 (mDNS)")
+            _state.value = WirelessAdbState.Connected("本机无线调试 (mDNS)", isRemoteDevice = false)
         }.onFailure { error ->
             handleConnectError(error)
+        }
+    }
+
+    /**
+     * Automatically finds the active `_adb-tls-connect._tcp` (or `_adb._tcp`) port for a specific
+     * remote LAN/hotspot host via mDNS and connects to it.
+     */
+    suspend fun autoConnectRemoteHost(
+        host: String,
+        timeoutMs: Long = 6_000L
+    ): Result<Unit> = withContext(ioDispatcher) {
+        val cleanHost = host.trim()
+        if (cleanHost.isEmpty() || isLocalHostAddress(cleanHost)) {
+            return@withContext autoConnect(timeoutMs)
+        }
+
+        val ownerId = "remote_auto_connect_${System.nanoTime()}"
+        startLanDiscovery(ownerId)
+        try {
+            val deadline = System.currentTimeMillis() + timeoutMs
+            var matched: LanAdbEndpoint? = null
+            while (System.currentTimeMillis() < deadline) {
+                matched = lanEndpoints.value.firstOrNull { ep ->
+                    ep.host == cleanHost &&
+                        (ep.kind == LanAdbServiceKind.TLS_CONNECT || ep.kind == LanAdbServiceKind.TCP_ADB)
+                }
+                if (matched != null) break
+                delay(200L)
+            }
+            val target = matched
+                ?: return@withContext Result.failure(
+                    IOException("已配对 $cleanHost，但暂未通过 mDNS 探测到其连接端口，请在局域网设备列表中点选或手动直连")
+                )
+            connectDirect(host = target.host, port = target.port)
+        } finally {
+            stopLanDiscovery(ownerId)
         }
     }
 
@@ -262,7 +350,8 @@ class WirelessAdbBridgeManager(
             if (!ok || !connectionManager.isConnected) {
                 throw IOException("连接 $cleanHost:$port 失败")
             }
-            _state.value = WirelessAdbState.Connected("$cleanHost:$port")
+            val remote = !isLocalHostAddress(cleanHost)
+            _state.value = WirelessAdbState.Connected("$cleanHost:$port", isRemoteDevice = remote)
         }.onFailure { error ->
             handleConnectError(error)
         }
@@ -335,10 +424,31 @@ class WirelessAdbBridgeManager(
             pairingMdns = null
             existing
         }
+        synchronized(lanDiscoveryLock) {
+            lanDiscoveryOwners.clear()
+        }
         runCatching { toStop?.release() }
+        runCatching { lanMdnsDiscovery.release() }
         updateDiscoveredPairingService(null)
         forwarder.shutdown()
         runCatching { connectionManager.close() }
+    }
+
+    private fun isLocalHostAddress(host: String): Boolean {
+        if (host == DEFAULT_HOST || host.equals("localhost", ignoreCase = true) || host == "::1") {
+            return true
+        }
+        return runCatching {
+            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return false
+            while (interfaces.hasMoreElements()) {
+                val addrs = interfaces.nextElement().inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addr = addrs.nextElement().hostAddress?.substringBefore('%')
+                    if (addr == host) return true
+                }
+            }
+            false
+        }.getOrDefault(false)
     }
 
     private fun formatPairingError(error: Throwable, host: String, port: Int): String {

@@ -61,6 +61,8 @@ class MultiEndpointMonitorEngine(
     private val exclusionRuleStore: ExclusionRuleStore,
     private val policyStore: MonitorPolicyStore,
     private val bridgeProviderSelector: () -> DeviceBridgeProvider?,
+    private val activeTargetKeySelector: () -> String? = { bridgeProviderSelector()?.providerId },
+    private val isRemoteBridgeSelector: () -> Boolean = { false },
     private val appLabelResolver: (String?) -> String? = { null },
     private val userScriptEngine: UserScriptEngine = UserScriptEngine(
         legacyReportBindingName = DocumentStartScriptBuilder.REPORT_BINDING_NAME
@@ -120,11 +122,19 @@ class MultiEndpointMonitorEngine(
     @Volatile
     private var discoveryJob: Job? = null
 
+    @Volatile
+    private var lastActiveProvider: DeviceBridgeProvider? = null
+
+    @Volatile
+    private var lastActiveTargetKey: String? = null
+
     fun start() {
         if (!running.compareAndSet(false, true)) return
         injectionCache.clear()
         endpointStates.clear()
         versionCache.clear()
+        lastActiveProvider = null
+        lastActiveTargetKey = null
         publishState()
 
         discoveryJob = engineScope.launch {
@@ -144,7 +154,9 @@ class MultiEndpointMonitorEngine(
 
         val portsToStop = autoForwardedPorts.values.toList()
         autoForwardedPorts.clear()
-        val provider = bridgeProviderSelector()
+        val provider = lastActiveProvider ?: bridgeProviderSelector()
+        lastActiveProvider = null
+        lastActiveTargetKey = null
         if (provider != null && portsToStop.isNotEmpty()) {
             engineScope.launch {
                 portsToStop.forEach { port -> runCatching { provider.stopForward(port) } }
@@ -218,6 +230,28 @@ class MultiEndpointMonitorEngine(
         val rules = exclusionRuleStore.getEnabledSnapshot()
         val customEndpoints = customEndpointStore.getEnabledSnapshot()
         val provider = bridgeProviderSelector()
+        val currentTargetKey = if (provider != null && provider.isReady) {
+            activeTargetKeySelector() ?: provider.providerId
+        } else {
+            null
+        }
+
+        if (lastActiveProvider !== provider || lastActiveTargetKey != currentTargetKey) {
+            val previousProvider = lastActiveProvider
+            val stalePorts = autoForwardedPorts.values.toList()
+            autoForwardedPorts.clear()
+            if (previousProvider != null && stalePorts.isNotEmpty()) {
+                stalePorts.forEach { port -> runCatching { previousProvider.stopForward(port) } }
+            }
+            versionCache.keys.removeIf { it.startsWith("auto:") }
+            injectionCache.keys.removeIf { it.endpointId.startsWith("auto:") }
+            val obsoleteAutoWorkers = workers.keys.filter { it.startsWith("auto:") }
+            obsoleteAutoWorkers.forEach { id ->
+                workers.remove(id)?.let { teardownWorker(it) }
+            }
+            lastActiveProvider = provider
+            lastActiveTargetKey = currentTargetKey
+        }
 
         val desiredSpecs = LinkedHashMap<String, EndpointSpec>()
         val excludedUiEntries = LinkedHashMap<String, ManagedEndpointUi>()
@@ -808,7 +842,7 @@ class MultiEndpointMonitorEngine(
     }
 
     private fun buildDisplayName(packageName: String?, fallback: String): String {
-        val label = appLabelResolver(packageName)
+        val label = if (isRemoteBridgeSelector()) null else appLabelResolver(packageName)
         return when {
             !label.isNullOrBlank() && !packageName.isNullOrBlank() && label != packageName -> "$label ($packageName)"
             !packageName.isNullOrBlank() -> packageName

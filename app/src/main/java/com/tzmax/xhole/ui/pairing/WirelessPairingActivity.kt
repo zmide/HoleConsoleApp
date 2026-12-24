@@ -6,7 +6,10 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.os.Build
 import android.os.Bundle
+import android.text.InputType
 import android.view.View
+import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,8 +21,12 @@ import androidx.core.view.updatePadding
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.tzmax.xhole.HoleApplication
 import com.tzmax.xhole.R
+import com.tzmax.xhole.core.bridge.LanAdbEndpoint
+import com.tzmax.xhole.core.bridge.LanAdbServiceKind
 import com.tzmax.xhole.core.bridge.PairingSessionPhase
 import com.tzmax.xhole.core.bridge.PairingSubmitResult
 import com.tzmax.xhole.core.bridge.WirelessPairingUiState
@@ -77,6 +84,7 @@ class WirelessPairingActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         container.wirelessAdbBridgeManager.startPairingPortDiscovery(ACTIVITY_DISCOVERY_OWNER)
+        container.wirelessAdbBridgeManager.startLanDiscovery(ACTIVITY_LAN_DISCOVERY_OWNER)
     }
 
     override fun onResume() {
@@ -87,6 +95,7 @@ class WirelessPairingActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         container.wirelessAdbBridgeManager.stopPairingPortDiscovery(ACTIVITY_DISCOVERY_OWNER)
+        container.wirelessAdbBridgeManager.stopLanDiscovery(ACTIVITY_LAN_DISCOVERY_OWNER)
     }
 
     private fun applyEdgeToEdgeInsets() {
@@ -178,6 +187,12 @@ class WirelessPairingActivity : AppCompatActivity() {
             }
         }
 
+        // LAN / Hotspot cross-device mDNS discovery refresh
+        binding.btnRefreshLanMdns.setOnClickListener {
+            container.wirelessAdbBridgeManager.restartLanDiscovery()
+            Toast.makeText(this, "正在重新扫描局域网 / 热点中的 ADB 设备…", Toast.LENGTH_SHORT).show()
+        }
+
         // Method 3: Manual / Split-screen / LAN pairing
         binding.btnManualPair.setOnClickListener {
             val host = binding.etManualHost.text?.toString().orEmpty()
@@ -202,9 +217,94 @@ class WirelessPairingActivity : AppCompatActivity() {
     private fun observeState() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                container.wirelessPairingCoordinator.uiState.collect { state ->
-                    renderState(state)
+                launch {
+                    container.wirelessPairingCoordinator.uiState.collect { state ->
+                        renderState(state)
+                    }
                 }
+                launch {
+                    container.wirelessAdbBridgeManager.lanEndpoints.collect { endpoints ->
+                        renderLanEndpoints(endpoints)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun renderLanEndpoints(endpoints: List<LanAdbEndpoint>) {
+        val remoteEndpoints = endpoints.filter { !it.isLocalDevice }
+        binding.containerLanEndpoints.removeAllViews()
+        binding.tvLanEndpointsEmpty.visibility = if (remoteEndpoints.isEmpty()) View.VISIBLE else View.GONE
+
+        remoteEndpoints.forEach { ep ->
+            val btn = MaterialButton(
+                this,
+                null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle
+            ).apply {
+                val actionLabel = if (ep.kind == LanAdbServiceKind.TLS_PAIRING) "输入配对码" else "一键直连"
+                text = "${ep.addressLabel} · ${ep.kind.label}（$actionLabel）"
+                textSize = 12f
+                isAllCaps = false
+                setOnClickListener {
+                    if (ep.kind == LanAdbServiceKind.TLS_PAIRING) {
+                        showLanPairingCodeDialog(ep)
+                    } else {
+                        connectLanEndpoint(ep)
+                    }
+                }
+            }
+            binding.containerLanEndpoints.addView(btn)
+        }
+    }
+
+    private fun showLanPairingCodeDialog(endpoint: LanAdbEndpoint) {
+        val etCode = EditText(this).apply {
+            hint = "输入对方屏幕显示的 6 位配对码"
+            inputType = InputType.TYPE_CLASS_NUMBER
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 16, 48, 8)
+            addView(etCode)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("与 ${endpoint.addressLabel} 配对")
+            .setMessage("输入目标手机「使用配对码配对设备」弹窗中的 6 位数字，配对成功后会自动探测并连接该设备。")
+            .setView(box)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("配对并连接") { _, _ ->
+                val code = etCode.text?.toString().orEmpty()
+                lifecycleScope.launch {
+                    when (
+                        val res = container.wirelessPairingCoordinator.submitExplicit(
+                            host = endpoint.host,
+                            portRaw = endpoint.port.toString(),
+                            codeRaw = code
+                        )
+                    ) {
+                        is PairingSubmitResult.Success ->
+                            Toast.makeText(this@WirelessPairingActivity, res.message, Toast.LENGTH_SHORT).show()
+                        is PairingSubmitResult.Failure ->
+                            Toast.makeText(this@WirelessPairingActivity, res.message, Toast.LENGTH_LONG).show()
+                        PairingSubmitResult.Busy ->
+                            Toast.makeText(this@WirelessPairingActivity, "配对正在进行中，请稍候…", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun connectLanEndpoint(endpoint: LanAdbEndpoint) {
+        lifecycleScope.launch {
+            Toast.makeText(this@WirelessPairingActivity, "正在连接 ${endpoint.addressLabel}…", Toast.LENGTH_SHORT).show()
+            val result = container.wirelessAdbBridgeManager.connectDirect(endpoint.host, endpoint.port)
+            result.onSuccess {
+                container.multiMonitorEngine.triggerImmediateRefresh()
+                Toast.makeText(this@WirelessPairingActivity, "已连接局域网设备：${endpoint.addressLabel}", Toast.LENGTH_SHORT).show()
+                finish()
+            }.onFailure { err ->
+                Toast.makeText(this@WirelessPairingActivity, err.message ?: "连接失败", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -395,6 +495,7 @@ class WirelessPairingActivity : AppCompatActivity() {
 
     companion object {
         private const val ACTIVITY_DISCOVERY_OWNER = "wireless_pairing_activity"
+        private const val ACTIVITY_LAN_DISCOVERY_OWNER = "wireless_pairing_activity_lan"
 
         fun createIntent(context: Context): Intent =
             Intent(context, WirelessPairingActivity::class.java)

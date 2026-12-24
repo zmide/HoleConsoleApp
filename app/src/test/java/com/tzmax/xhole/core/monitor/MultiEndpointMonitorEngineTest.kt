@@ -439,4 +439,124 @@ class MultiEndpointMonitorEngineTest {
 
         engine.stop()
     }
+
+    @Test
+    fun discoverOnce_switchingBridgeProviderClearsStaleVersionCacheAndStopsPreviousForwards() = runTest {
+        val localBridge = FakeBridgeProvider(
+            sockets = listOf(DevToolsSocketInfo("chrome_devtools_remote", null, null))
+        )
+        val usbBridge = object : DeviceBridgeProvider {
+            override val providerId = "usb_adb"
+            override val displayName = "USB ADB (Pixel 8)"
+            override val isReady = true
+            override val activeForwards = MutableStateFlow<List<ForwardEntry>>(emptyList())
+            val stoppedPorts = mutableListOf<Int>()
+
+            override suspend fun scanSockets() =
+                Result.success(listOf(DevToolsSocketInfo("chrome_devtools_remote", null, null)))
+
+            override suspend fun ensureForward(socketName: String, preferredPort: Int) =
+                Result.success(ForwardEntry(localPort = 41000, socketName = socketName))
+
+            override suspend fun stopForward(localPort: Int): Result<Boolean> {
+                stoppedPorts.add(localPort)
+                return Result.success(true)
+            }
+
+            override suspend fun stopAllForwards() = Result.success(Unit)
+        }
+
+        var activeBridge: DeviceBridgeProvider = localBridge
+        var activeKey = "wireless:local"
+        var isRemote = false
+
+        val cdpClient = FakeCdpClient(
+            versionByPort = mapOf(
+                40000 to DevToolsVersionInfo(androidPackage = "com.android.chrome", browser = "Chrome/Local"),
+                41000 to DevToolsVersionInfo(androidPackage = "com.brave.browser", browser = "Brave/Remote")
+            ),
+            targetsByPort = mapOf(
+                40000 to listOf(DevToolsTarget("t1", "Local", "page", "https://local.test/", webSocketDebuggerUrl = "ws://127.0.0.1:40000/p/1")),
+                41000 to listOf(DevToolsTarget("t2", "Remote", "page", "https://remote.test/", webSocketDebuggerUrl = "ws://127.0.0.1:41000/p/2"))
+            )
+        )
+
+        val scriptStore = object : ScriptStore {
+            override fun observeAll(): Flow<List<ScriptEntity>> = MutableStateFlow(emptyList())
+            override fun observeGroups(): Flow<List<String>> = MutableStateFlow(emptyList())
+            override suspend fun getEnabledSnapshot() = emptyList<ScriptEntity>()
+            override suspend fun getGroupsSnapshot() = emptyList<String>()
+            override suspend fun getById(id: String) = null
+            override suspend fun save(script: ScriptEntity) = script
+            override suspend fun saveAll(scripts: List<ScriptEntity>) = Unit
+            override suspend fun setEnabled(id: String, enabled: Boolean) = Unit
+            override suspend fun duplicate(id: String): ScriptEntity? = null
+            override suspend fun deleteById(id: String) = Unit
+        }
+        val logStore = object : ExecutionLogStore {
+            override fun observeRecent(limit: Int) = MutableStateFlow(emptyList<ExecutionLogEntity>())
+            override fun observeByStatus(status: ExecutionStatus, limit: Int) = MutableStateFlow(emptyList<ExecutionLogEntity>())
+            override suspend fun record(log: ExecutionLogEntity) = Unit
+            override suspend fun clearAll() = Unit
+        }
+        val customStore = object : CustomEndpointStore {
+            override fun observeAll() = MutableStateFlow(emptyList<CustomEndpointEntity>())
+            override suspend fun getEnabledSnapshot() = emptyList<CustomEndpointEntity>()
+            override suspend fun addOrUpdate(name: String, host: String, port: Int, enabled: Boolean) =
+                CustomEndpointEntity(name = name, host = host, port = port)
+            override suspend fun setEnabled(id: String, enabled: Boolean) = Unit
+            override suspend fun deleteById(id: String) = Unit
+        }
+        val exclusionStore = object : ExclusionRuleStore {
+            override fun observeAll() = MutableStateFlow(emptyList<ExclusionRuleEntity>())
+            override suspend fun getEnabledSnapshot() = emptyList<ExclusionRuleEntity>()
+            override suspend fun addOrUpdate(type: ExclusionRuleType, pattern: String, note: String?, enabled: Boolean) =
+                ExclusionRuleEntity(ruleType = type.name, pattern = pattern)
+            override suspend fun setEnabled(id: String, enabled: Boolean) = Unit
+            override suspend fun deleteById(id: String) = Unit
+            override suspend fun deleteByTypeAndPattern(type: ExclusionRuleType, pattern: String) = Unit
+        }
+        val policyStore = object : MonitorPolicyStore {
+            private val flow = MutableStateFlow(MonitorPolicy(autoDiscoverEnabled = true))
+            override val policy: StateFlow<MonitorPolicy> = flow
+            override fun update(transform: (MonitorPolicy) -> MonitorPolicy) {
+                flow.value = transform(flow.value)
+            }
+        }
+
+        val engine = MultiEndpointMonitorEngine(
+            cdpClient = cdpClient,
+            scriptStore = scriptStore,
+            logStore = logStore,
+            customEndpointStore = customStore,
+            exclusionRuleStore = exclusionStore,
+            policyStore = policyStore,
+            bridgeProviderSelector = { activeBridge },
+            activeTargetKeySelector = { activeKey },
+            isRemoteBridgeSelector = { isRemote },
+            appLabelResolver = { pkg -> "HostLabel($pkg)" },
+            ioDispatcher = Dispatchers.Unconfined
+        )
+
+        // 1. Discover on local bridge -> uses host app label and Chrome/Local
+        engine.discoverOnce()
+        val localEp = engine.state.value.endpoints.first()
+        assertEquals("com.android.chrome", localEp.packageName)
+        assertEquals("HostLabel(com.android.chrome) (com.android.chrome)", localEp.displayName)
+        assertEquals(40000, localEp.port)
+
+        // 2. Switch to USB remote device with identical socket name `chrome_devtools_remote`
+        activeBridge = usbBridge
+        activeKey = "usb:1:PIXEL8"
+        isRemote = true
+        engine.discoverOnce()
+
+        assertTrue("Expected previous local forward 40000 to be stopped", localBridge.stoppedPorts.contains(40000))
+        val remoteEp = engine.state.value.endpoints.first()
+        assertEquals("com.brave.browser", remoteEp.packageName)
+        assertEquals("com.brave.browser", remoteEp.displayName) // Host label skipped for remote device
+        assertEquals(41000, remoteEp.port)
+
+        engine.stop()
+    }
 }

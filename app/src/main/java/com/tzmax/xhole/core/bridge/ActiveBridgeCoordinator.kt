@@ -3,6 +3,8 @@ package com.tzmax.xhole.core.bridge
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import com.tzmax.xhole.core.bridge.usb.UsbAdbBridgeManager
+import com.tzmax.xhole.core.bridge.usb.UsbAdbState
 import com.tzmax.xhole.core.shizuku.ShizukuBridgeManager
 import com.tzmax.xhole.core.shizuku.ShizukuState
 import kotlinx.coroutines.CoroutineDispatcher
@@ -18,28 +20,53 @@ data class InstalledAppInfo(
 
 /**
  * Selects the best ready privileged bridge provider automatically:
- * 1. Wireless ADB (`adbd`) — preferred on non-root Android 11-15 (no SELinux connectto denial)
- * 2. Shizuku Root (UID 0) — direct LocalSocket without pairing
- * 3. Shizuku Shell (UID 2000) — socket discovery & LocalSocket on permissive/root environments
+ * 1. USB OTG ADB (`usb_adb`) — highest priority when an external Android device is explicitly connected
+ * 2. Wireless ADB (`wireless_adb`) — local or LAN/hotspot Android 11+ TLS / TCP ADB
+ * 3. Shizuku Root (UID 0) — direct LocalSocket without pairing
+ * 4. Shizuku Shell (UID 2000) — socket discovery & LocalSocket on permissive/root environments
  */
 class ActiveBridgeCoordinator(
+    val usbAdb: UsbAdbBridgeManager,
     val wirelessAdb: WirelessAdbBridgeManager,
     val shizuku: ShizukuBridgeManager
 ) {
     fun getActiveProvider(): DeviceBridgeProvider? {
+        if (usbAdb.isReady) return usbAdb
         if (wirelessAdb.isReady) return wirelessAdb
         if (shizuku.isReady) return shizuku
         return null
     }
 
+    fun getActiveTargetKey(): String? {
+        if (usbAdb.isReady) return usbAdb.activeTargetKey ?: usbAdb.providerId
+        if (wirelessAdb.isReady) return wirelessAdb.activeTargetKey ?: wirelessAdb.providerId
+        if (shizuku.isReady) return "shizuku:${shizuku.shizukuState.value}"
+        return null
+    }
+
+    fun isActiveTargetRemoteDevice(): Boolean {
+        if (usbAdb.isReady) return true
+        if (wirelessAdb.isReady) return wirelessAdb.isConnectedToRemoteDevice
+        return false
+    }
+
     fun getActiveSummary(): String {
+        val usbState = usbAdb.state.value
         val adbState = wirelessAdb.state.value
         val shizukuState = shizuku.shizukuState.value
         return when {
-            adbState is WirelessAdbState.Connected -> "无线调试 ADB 已就绪 (${adbState.endpointLabel})"
-            shizukuState is ShizukuState.Connected && shizukuState.uid == 0 -> "Shizuku Root (UID 0) 已就绪"
-            shizukuState is ShizukuState.Connected -> "Shizuku Shell (UID ${shizukuState.uid}) 已就绪（非 Root 建议优先连接无线调试 ADB）"
-            else -> "未连接自动发现通道（可配对无线调试 ADB、启动 Shizuku 或直接监控自定义端口）"
+            usbState is UsbAdbState.Connected ->
+                "当前监控目标：USB 远端设备「${usbState.device.modelLabel}」（断开 USB 后自动回退本机）"
+            adbState is WirelessAdbState.Connected && adbState.isRemoteDevice ->
+                "当前监控目标：局域网远端设备 (${adbState.endpointLabel})"
+            adbState is WirelessAdbState.Connected ->
+                "无线调试 ADB 已就绪 (${adbState.endpointLabel})"
+            shizukuState is ShizukuState.Connected && shizukuState.uid == 0 ->
+                "Shizuku Root (UID 0) 已就绪"
+            shizukuState is ShizukuState.Connected ->
+                "Shizuku Shell (UID ${shizukuState.uid}) 已就绪（非 Root 建议优先连接无线调试 ADB）"
+            else ->
+                "未连接自动发现通道（可连接本机/局域网无线 ADB、插入 USB OTG 调试其他设备、启动 Shizuku 或监控自定义端口）"
         }
     }
 }

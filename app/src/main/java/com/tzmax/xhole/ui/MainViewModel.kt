@@ -4,8 +4,13 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.tzmax.xhole.HoleApplication
+import com.tzmax.xhole.core.bridge.LanAdbEndpoint
+import com.tzmax.xhole.core.bridge.PairingSubmitResult
 import com.tzmax.xhole.core.bridge.WirelessAdbState
 import com.tzmax.xhole.core.bridge.WirelessPairingUiState
+import com.tzmax.xhole.core.bridge.usb.RemoteTcpIpResult
+import com.tzmax.xhole.core.bridge.usb.UsbAdbDeviceInfo
+import com.tzmax.xhole.core.bridge.usb.UsbAdbState
 import com.tzmax.xhole.core.cdp.CdpEvalResult
 import com.tzmax.xhole.core.cdp.DevToolsTarget
 import com.tzmax.xhole.core.monitor.GlobalMonitorState
@@ -52,6 +57,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val logFilter: StateFlow<LogFilter> = _logFilter.asStateFlow()
 
     val wirelessAdbState: StateFlow<WirelessAdbState> = container.wirelessAdbBridgeManager.state
+    val usbAdbState: StateFlow<UsbAdbState> = container.usbAdbBridgeManager.state
+    val usbAttachedDevices: StateFlow<List<UsbAdbDeviceInfo>> = container.usbAdbBridgeManager.attachedDevices
+    val lanAdbEndpoints: StateFlow<List<LanAdbEndpoint>> = container.wirelessAdbBridgeManager.lanEndpoints
     val pairingUiState: StateFlow<WirelessPairingUiState> = container.wirelessPairingCoordinator.uiState
     val discoveredPairingPort: StateFlow<Int?> = container.wirelessAdbBridgeManager.discoveredPairingPort
     val shizukuState: StateFlow<ShizukuState> = container.shizukuBridgeManager.shizukuState
@@ -165,6 +173,69 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             container.wirelessAdbBridgeManager.disconnect()
             emitToast("已断开无线调试 ADB")
             container.multiMonitorEngine.triggerImmediateRefresh()
+        }
+    }
+
+    // ---- Cross-Device LAN / Hotspot mDNS ----
+
+    fun startLanDiscovery(ownerId: String) {
+        container.wirelessAdbBridgeManager.startLanDiscovery(ownerId)
+    }
+
+    fun stopLanDiscovery(ownerId: String) {
+        container.wirelessAdbBridgeManager.stopLanDiscovery(ownerId)
+    }
+
+    fun restartLanDiscovery() {
+        container.wirelessAdbBridgeManager.restartLanDiscovery()
+    }
+
+    fun pairRemoteWirelessAdb(host: String, port: Int, code: String) {
+        viewModelScope.launch {
+            when (
+                val result = container.wirelessPairingCoordinator.submitExplicit(
+                    host = host,
+                    portRaw = port.toString(),
+                    codeRaw = code
+                )
+            ) {
+                is PairingSubmitResult.Success -> emitToast(result.message)
+                is PairingSubmitResult.Failure -> emitToast(result.message)
+                PairingSubmitResult.Busy -> emitToast("配对正在进行中，请稍候...")
+            }
+        }
+    }
+
+    // ---- USB OTG ADB (Remote Android Device) ----
+
+    fun refreshUsbDevices() {
+        val list = container.usbAdbBridgeManager.refreshDevices()
+        if (list.isEmpty()) {
+            emitToast("未检测到 USB ADB 设备，请确认对方已开「USB 调试」且本机处于 OTG/主机模式")
+        } else {
+            emitToast("发现 ${list.size} 台 USB ADB 设备")
+        }
+    }
+
+    fun connectUsbDevice(deviceId: Int? = null) {
+        val result = container.usbAdbBridgeManager.requestConnect(deviceId)
+        result.onFailure { error ->
+            emitToast(error.message ?: "连接 USB 设备失败")
+        }
+    }
+
+    fun disconnectUsbDevice() {
+        viewModelScope.launch {
+            container.usbAdbBridgeManager.disconnect()
+            emitToast("已断开 USB ADB 设备")
+            container.multiMonitorEngine.triggerImmediateRefresh()
+        }
+    }
+
+    fun enableRemoteUsbTcpIp(port: Int = 5555, onResult: (Result<RemoteTcpIpResult>) -> Unit) {
+        viewModelScope.launch {
+            val result = container.usbAdbBridgeManager.enableRemoteTcpIp(port)
+            onResult(result)
         }
     }
 

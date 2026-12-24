@@ -41,7 +41,7 @@ sealed interface PairingSubmitResult {
  */
 class WirelessPairingCoordinator(
     private val pairFn: suspend (host: String, port: Int, code: String, fallbackHost: String?) -> Result<Unit>,
-    private val autoConnectFn: suspend () -> Result<Unit>,
+    private val autoConnectFn: suspend (pairedHost: String) -> Result<Unit>,
     private val onConnected: () -> Unit = {},
     private val settleDelayMs: Long = 450L,
     private val retryConnectDelayMs: Long = 650L
@@ -222,11 +222,15 @@ class WirelessPairingCoordinator(
                         )
                     }
 
-                    val connected = attemptAutoConnectWithRetry()
+                    val connected = attemptAutoConnectWithRetry(parsed.host)
                     val completionMsg = if (connected) {
-                        "配对成功，并已自动连接无线调试 ADB"
+                        if (parsed.host != PairingInputParser.DEFAULT_HOST && !parsed.host.equals("localhost", ignoreCase = true)) {
+                            "已与 ${parsed.host} 配对成功，并自动建立无线调试连接"
+                        } else {
+                            "配对成功，并已自动连接无线调试 ADB"
+                        }
                     } else {
-                        "无线调试配对成功！返回应用后点击「自动连接 ADB」即可连接"
+                        "无线调试配对成功！返回应用后在设备列表或「自动连接 ADB」即可连接"
                     }
                     if (connected) {
                         onConnected()
@@ -250,16 +254,16 @@ class WirelessPairingCoordinator(
         }
     }
 
-    private suspend fun attemptAutoConnectWithRetry(): Boolean {
+    private suspend fun attemptAutoConnectWithRetry(pairedHost: String): Boolean {
         if (settleDelayMs > 0L) {
             delay(settleDelayMs)
         }
-        if (autoConnectFn().isSuccess) {
+        if (autoConnectFn(pairedHost).isSuccess) {
             return true
         }
         if (retryConnectDelayMs > 0L) {
             delay(retryConnectDelayMs)
         }
-        return autoConnectFn().isSuccess
+        return autoConnectFn(pairedHost).isSuccess
     }
 }

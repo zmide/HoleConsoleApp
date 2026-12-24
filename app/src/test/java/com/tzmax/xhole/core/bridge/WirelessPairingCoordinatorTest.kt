@@ -16,7 +16,7 @@ class WirelessPairingCoordinatorTest {
     fun serviceLifecycle_tracksSearchingFoundAndLostTransitions() {
         val coordinator = WirelessPairingCoordinator(
             pairFn = { _, _, _, _ -> Result.success(Unit) },
-            autoConnectFn = { Result.success(Unit) },
+            autoConnectFn = { _ -> Result.success(Unit) },
             settleDelayMs = 0L,
             retryConnectDelayMs = 0L
         )
@@ -46,13 +46,15 @@ class WirelessPairingCoordinatorTest {
         var connectAttempts = 0
         var connectedCallbackCount = 0
 
+        var lastAutoConnectHost: String? = null
         val coordinator = WirelessPairingCoordinator(
             pairFn = { host, port, code, fallbackHost ->
                 pairCall = Triple(host, port, code)
                 fallbackSeen = fallbackHost
                 Result.success(Unit)
             },
-            autoConnectFn = {
+            autoConnectFn = { pairedHost ->
+                lastAutoConnectHost = pairedHost
                 connectAttempts += 1
                 if (connectAttempts == 1) Result.failure(IOException("transient"))
                 else Result.success(Unit)
@@ -68,6 +70,7 @@ class WirelessPairingCoordinatorTest {
         assertTrue(result is PairingSubmitResult.Success)
         val success = result as PairingSubmitResult.Success
         assertTrue(success.autoConnected)
+        assertEquals("127.0.0.1", lastAutoConnectHost)
         assertEquals(Triple("127.0.0.1", 41520, "654321"), pairCall)
         assertEquals("192.168.1.9", fallbackSeen)
         assertEquals(2, connectAttempts)
@@ -79,7 +82,7 @@ class WirelessPairingCoordinatorTest {
     fun submitRawReply_whenPairSucceedsButAutoConnectFails_stillCompletesPairing() = runTest {
         val coordinator = WirelessPairingCoordinator(
             pairFn = { _, _, _, _ -> Result.success(Unit) },
-            autoConnectFn = { Result.failure(IOException("no connect port")) },
+            autoConnectFn = { _ -> Result.failure(IOException("no connect port")) },
             settleDelayMs = 0L,
             retryConnectDelayMs = 0L
         )
@@ -98,7 +101,7 @@ class WirelessPairingCoordinatorTest {
     fun submitExplicit_failurePreservesServiceAndClearsWhenNewPortDiscovered() = runTest {
         val coordinator = WirelessPairingCoordinator(
             pairFn = { _, _, _, _ -> Result.failure(IOException("wrong pairing code")) },
-            autoConnectFn = { Result.success(Unit) },
+            autoConnectFn = { _ -> Result.success(Unit) },
             settleDelayMs = 0L,
             retryConnectDelayMs = 0L
         )
@@ -127,7 +130,7 @@ class WirelessPairingCoordinatorTest {
                 gate.await()
                 Result.success(Unit)
             },
-            autoConnectFn = { Result.success(Unit) },
+            autoConnectFn = { _ -> Result.success(Unit) },
             settleDelayMs = 0L,
             retryConnectDelayMs = 0L
         )
@@ -143,5 +146,28 @@ class WirelessPairingCoordinatorTest {
         gate.complete(Unit)
         assertTrue(firstJob.await() is PairingSubmitResult.Success)
         assertEquals(1, calls)
+    }
+
+    @Test
+    fun submitExplicit_remoteLanHost_passesRemoteHostToAutoConnect() = runTest {
+        var connectedHost: String? = null
+        val coordinator = WirelessPairingCoordinator(
+            pairFn = { _, _, _, _ -> Result.success(Unit) },
+            autoConnectFn = { pairedHost ->
+                connectedHost = pairedHost
+                Result.success(Unit)
+            },
+            settleDelayMs = 0L,
+            retryConnectDelayMs = 0L
+        )
+
+        val result = coordinator.submitExplicit(
+            host = "192.168.43.88",
+            portRaw = "39123",
+            codeRaw = "778899"
+        )
+        assertTrue(result is PairingSubmitResult.Success)
+        assertEquals("192.168.43.88", connectedHost)
+        assertTrue((result as PairingSubmitResult.Success).message.contains("192.168.43.88"))
     }
 }

@@ -17,15 +17,24 @@
     <string name="notif_bridge_custom_only">仅自定义端口</string>
 
     <!-- Monitor tab -->
-    <string name="section_auto_bridge">自动发现通道（免 Root 无线 ADB / Shizuku）</string>
+    <string name="section_auto_bridge">自动发现通道（无线 ADB / USB OTG / Shizuku）</string>
     <string name="section_global_monitor">全自动监控与注入策略</string>
     <string name="section_custom_endpoints">自定义调试端口</string>
     <string name="section_live_endpoints">实时发现的应用与 WebView</string>
 
     <string name="action_adb_auto_connect">自动连接 ADB</string>
     <string name="action_adb_pair">无线配对</string>
-    <string name="action_adb_direct_connect">直连端口</string>
+    <string name="action_adb_direct_connect">局域网/直连</string>
     <string name="action_adb_disconnect">断开 ADB</string>
+    <string name="section_usb_otg">USB OTG 调试其他设备</string>
+    <string name="action_usb_connect">连接 USB</string>
+    <string name="action_usb_refresh">扫描</string>
+    <string name="action_usb_disconnect">断开 USB</string>
+    <string name="action_usb_enable_tcpip">开启对方 5555</string>
+    <string name="action_lan_refresh">刷新扫描</string>
+    <string name="pairing_section_lan_title">跨设备无线调试：局域网 / 热点自动发现</string>
+    <string name="pairing_section_lan_desc">另一台 Android 11+ 手机连接同一 Wi-Fi（或连入本机热点）并开启「无线调试」后，会自动出现在下方列表，无需手抄 IP 与端口即可一键配对或直连。</string>
+    <string name="pairing_lan_empty">正在局域网 / 热点扫描其他 Android 设备的无线调试服务…</string>
     <string name="action_request_permission">授权 Shizuku</string>
     <string name="action_reconnect_shizuku">重连 Shizuku</string>
     <string name="action_start_monitor">启动全自动监控</string>
@@ -154,7 +163,7 @@
     <string name="pairing_action_start_notif_and_settings">开启通知栏配对并去设置</string>
     <string name="pairing_action_restart_mdns">重新探测</string>
     <string name="pairing_method_overlay_title">方式二：悬浮窗配对助手（免拉通知栏 / 兼容各厂商）</string>
-    <string name="pairing_method_overlay_desc">在系统配对弹窗上方悬浮可拖动小窗口，默认采用防失焦内置数字键盘（不抢占系统弹窗焦点、不弹大键盘遮挡配对码），自动填入探测端口并支持手改端口或一键切换系统键盘。</string>
+    <string name="pairing_method_overlay_desc">在系统配对弹窗上方悬浮可拖动小窗口，默认采用防失焦内置数字键盘（不抢占系统弹窗焦点、不弹大键盘遮挡配对码），自动填入探测端口并支持手改端口或一键切换系统键盘。注：Android 12+ 若进入系统设置页后悬浮窗被自动隐藏，可在开发者选项中开启「允许在设置中显示屏幕叠加层」，或直接下拉通知栏使用方式一。</string>
     <string name="pairing_action_grant_overlay">授予悬浮窗权限</string>
     <string name="pairing_action_overlay_and_settings">开启悬浮窗并去设置</string>
     <string name="pairing_action_show_overlay">显示悬浮窗</string>

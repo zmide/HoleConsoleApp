@@ -21,6 +21,7 @@ class HoleApplication : Application() {
         super.onCreate()
         container = AppContainer(this)
         container.shizukuBridgeManager.initialize()
+        container.usbAdbBridgeManager.initialize()
 
         applicationScope.launch {
             runCatching {
@@ -39,6 +40,7 @@ class HoleApplication : Application() {
         container.multiMonitorEngine.stop()
         container.monitorEngine.stop()
         container.wirelessAdbBridgeManager.release()
+        container.usbAdbBridgeManager.release()
         container.shizukuBridgeManager.release()
     }
 

@@ -1,13 +1,14 @@
 # Connecting Your Phone
 
-Hole Console supports three ways to discover and reach DevTools endpoints: **Wireless Debugging ADB**, **Shizuku**, and **Custom Debug Ports**.
+Hole Console supports four ways to discover and reach DevTools endpoints: **Wireless Debugging ADB (Local & LAN/Hotspot)**, **USB OTG ADB (Another Android Device)**, **Shizuku**, and **Custom Debug Ports**.
 
 If more than one discovery channel is ready, Hole Console automatically picks the most reliable option in this priority order:
 
-1. **Wireless Debugging ADB (`adbd`)** — best choice for non-rooted Android 11–15 phones
-2. **Shizuku Root (UID 0)** — instant, pairing-free discovery on rooted phones
-3. **Shizuku Shell (UID 2000)** — only works on environments with relaxed SELinux policies
-4. **Custom Debug Ports** — works standalone or alongside either auto-discovery channel
+1. **USB OTG ADB (Remote Device)** — automatically prioritized when an external Android device is connected over USB (no Wi-Fi required, works on Android 5–16)
+2. **Wireless Debugging ADB (`adbd`)** — best choice for non-rooted Android 11–16 local or LAN/hotspot remote debugging
+3. **Shizuku Root (UID 0)** — instant, pairing-free discovery on rooted phones
+4. **Shizuku Shell (UID 2000)** — only works on environments with relaxed SELinux policies
+5. **Custom Debug Ports** — works standalone or alongside either auto-discovery channel
 
 ---
 
@@ -32,12 +33,19 @@ After you pair once, reconnecting takes a single tap:
 1. Make sure **Wireless debugging** is switched on in Android settings.
 2. Tap **Auto-connect ADB** (`自动连接 ADB`) in Hole Console—it automatically finds the active wireless ADB port over mDNS and connects.
 
+### Cross-Device LAN / Hotspot Wireless Debugging (Cable-Free)
+
+To debug Chrome or WebViews on another Android 11+ phone without a USB cable:
+1. Connect both phones to the **same Wi-Fi network** (or connect the target phone to the host phone’s hotspot).
+2. Enable **Developer options → Wireless debugging** on the target phone (and open **Pair device with pairing code** for first-time pairing).
+3. In Hole Console, tap **LAN / Direct** (`局域网/直连`) or open **Wireless Pair** (`无线配对`). Hole Console automatically lists remote devices discovered via mDNS—tap a pairing service to enter its 6-digit code and auto-connect, or tap a connect service to connect immediately.
+
 ### Direct Port Connection
 
-If you are on Android 10 or older (after running `adb tcpip 5555` from a PC), or if you want to connect directly to a specific wireless ADB port or another device on your Wi-Fi network:
-1. Tap **Direct Port** (`直连端口`).
+If you are on Android 10 or older (after running `adb tcpip 5555`), or if you want to connect directly to a specific IP and port:
+1. Tap **LAN / Direct** (`局域网/直连`).
 2. Enter the host address (default `127.0.0.1`) and port number (such as `5555` or the port shown on the Wireless debugging screen).
-3. Tap **Connect** (`连接`).
+3. Tap **Manual Connect** (`手动连接`).
 
 ::: warning Why did Wireless ADB disconnect?
 Switching Wi-Fi networks, toggling Wireless debugging off, or restarting your phone changes or closes the wireless debugging port. If endpoints stop refreshing, tap **Disconnect ADB** (`断开 ADB`) and then **Auto-connect ADB** (`自动连接 ADB`)—you do **not** need to pair again.
@@ -45,7 +53,18 @@ Switching Wi-Fi networks, toggling Wireless debugging off, or restarting your ph
 
 ---
 
-## Method 2: Shizuku (Best for Rooted Phones)
+## Method 2: USB OTG ADB (Debug Another Android Device Offline)
+
+Hole Console includes a built-in pure-Kotlin USB Host ADB client so one Android phone can connect to another Android 5–16 phone, tablet, TV box, or head unit via a USB-C OTG adapter + data cable (or a data-capable USB-C to USB-C cable):
+
+1. Enable **Developer options → USB debugging** on the **target device**.
+2. Connect the two devices over USB (on OPPO / OnePlus / Realme / vivo host phones, enable **OTG connection** in Settings first; if a C-to-C cable only charges, switch the host phone’s USB preference to **Controlled by: This device** or use an OTG adapter).
+3. In Hole Console’s **Monitor** (`监控`) tab under **USB OTG ADB**, tap **Connect USB** (`连接 USB`), grant Android’s USB permission dialog on the host phone, and tap **Allow USB debugging** on the target phone.
+4. Once connected, Hole Console automatically discovers and injects scripts into Chrome / Edge / Brave / Samsung Internet / debuggable WebViews on the target device. You can also tap **Enable Remote 5555** (`开启对方 5555`) to activate `adb tcpip 5555` over USB and seamlessly switch to Wi-Fi debugging.
+
+---
+
+## Method 3: Shizuku (Best for Rooted Phones)
 
 If your device is rooted and runs [Shizuku](https://shizuku.rikka.app/), you can skip wireless pairing altogether:
 

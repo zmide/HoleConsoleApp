@@ -212,6 +212,7 @@ class PairingFloatingWindow(
                         b.etOverlayCode.setText("")
                     }
                     isUpdatingProgrammatically = false
+                    applyActiveFieldStyling(b)
                 }
             }
         } else {

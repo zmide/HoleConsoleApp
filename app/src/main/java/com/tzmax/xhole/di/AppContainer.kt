@@ -8,6 +8,7 @@ import com.tzmax.xhole.core.bridge.ActiveBridgeCoordinator
 import com.tzmax.xhole.core.bridge.InstalledAppsProvider
 import com.tzmax.xhole.core.bridge.WirelessAdbBridgeManager
 import com.tzmax.xhole.core.bridge.WirelessPairingCoordinator
+import com.tzmax.xhole.core.bridge.usb.UsbAdbBridgeManager
 import com.tzmax.xhole.core.cdp.DocumentStartScriptBuilder
 import com.tzmax.xhole.core.cdp.OkHttpCdpClient
 import com.tzmax.xhole.core.monitor.DevToolsMonitorEngine
@@ -109,7 +110,12 @@ class AppContainer(context: Context) {
         context = appContext
     )
 
+    val usbAdbBridgeManager: UsbAdbBridgeManager = UsbAdbBridgeManager(
+        context = appContext
+    )
+
     val activeBridgeCoordinator: ActiveBridgeCoordinator = ActiveBridgeCoordinator(
+        usbAdb = usbAdbBridgeManager,
         wirelessAdb = wirelessAdbBridgeManager,
         shizuku = shizukuBridgeManager
     )
@@ -131,10 +137,16 @@ class AppContainer(context: Context) {
         exclusionRuleStore = exclusionRuleRepository,
         policyStore = monitorPolicyRepository,
         bridgeProviderSelector = { activeBridgeCoordinator.getActiveProvider() },
+        activeTargetKeySelector = { activeBridgeCoordinator.getActiveTargetKey() },
+        isRemoteBridgeSelector = { activeBridgeCoordinator.isActiveTargetRemoteDevice() },
         appLabelResolver = { pkg -> installedAppsProvider.resolveAppLabel(pkg) },
         userScriptEngine = userScriptEngine,
         gson = gson
-    )
+    ).also { engine ->
+        usbAdbBridgeManager.setConnectionChangedListener {
+            engine.triggerImmediateRefresh()
+        }
+    }
 
     val wirelessPairingCoordinator: WirelessPairingCoordinator = WirelessPairingCoordinator(
         pairFn = { host, port, code, fallbackHost ->
@@ -145,7 +157,9 @@ class AppContainer(context: Context) {
                 fallbackHost = fallbackHost
             )
         },
-        autoConnectFn = { wirelessAdbBridgeManager.autoConnect() },
+        autoConnectFn = { pairedHost ->
+            wirelessAdbBridgeManager.autoConnectRemoteHost(pairedHost)
+        },
         onConnected = { multiMonitorEngine.triggerImmediateRefresh() }
     ).also { coordinator ->
         wirelessAdbBridgeManager.setPairingServiceListener { service ->

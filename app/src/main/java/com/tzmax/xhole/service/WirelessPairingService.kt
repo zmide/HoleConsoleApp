@@ -487,6 +487,9 @@ class WirelessPairingService : LifecycleService() {
     }
 
     private fun stopSelfSafely() {
+        // Cancel observer BEFORE hiding overlay so Completed + !overlayVisible doesn't repost RESULT_NOTIFICATION_ID
+        stateObserverJob?.cancel()
+        stateObserverJob = null
         floatingWindow?.hide()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         foregroundStarted = false
